@@ -1,0 +1,48 @@
+services:
+  dbserver:
+    image: postgres:17.11-alpine
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-academics}
+      POSTGRES_USER: ${POSTGRES_USER:-academics}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dbsecret}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 3s
+      timeout: 3s
+      retries: 30
+
+  webserver:
+    build:
+      context: .
+      args:
+        WILDFLY_ADMIN_USER: ${WILDFLY_ADMIN_USER:-admin}
+        WILDFLY_ADMIN_PASSWORD: ${WILDFLY_ADMIN_PASSWORD:-wildsecret}
+        POSTGRES_DRIVER_VERSION: 42.7.13
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-academics}
+      POSTGRES_USER: ${POSTGRES_USER:-academics}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-dbsecret}
+      POSTGRES_HOST: dbserver
+      POSTGRES_PORT: 5432
+      DATASOURCE_NAME: ${DATASOURCE_NAME:-AcademicsDS}
+      DATASOURCE_JNDI: ${DATASOURCE_JNDI:-java:/AcademicsDS}
+      FRONTEND_ORIGINS: ${FRONTEND_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
+    depends_on:
+      dbserver:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:9990:9990"
+    healthcheck:
+      test: ["CMD-SHELL", "test -f /opt/jboss/wildfly/standalone/deployments/academics.war.deployed"]
+      interval: 5s
+      timeout: 3s
+      retries: 30
+      start_period: 30s
+
+volumes:
+  postgres_data:
