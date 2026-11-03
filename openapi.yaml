@@ -10,8 +10,9 @@ info:
     values, or the final order-closing rule. Those details are explicit design choices in this proposal,
     listed in x-design-decisions. The 14 operations EP01-EP14 correspond to the endpoint examples in the
     accompanying Word file. All request/response payloads use JSON. The /api prefix is relative to the
-    deployed Java application; the illustrative development server retains the academics context from
-    the supplied skeleton. Production or non-loopback use requires HTTPS for the proposed HTTP Basic credentials.
+    deployed Java application; the illustrative development server retains the academics context from the
+    supplied skeleton. Production or non-loopback use requires HTTPS for the proposed HTTP Basic
+    credentials.
 servers:
 - url: '{applicationBase}/api'
   description: Illustrative development URL; replace the base when the WAR context or host changes.
@@ -39,13 +40,20 @@ paths:
       tags:
       - Orders
       summary: EP01. Register an order and its first monitored volumes
-      description: Called by the Logistics simulator when the first monitored volume is ready for dispatch.
-        Persist the order, customer data, volumes, products and sensor associations atomically. All received
-        volumes start IN_TRANSIT and their sensors active. The order ID is supplied by Logistics. Package
-        numbers must be unique within this order; sensor IDs must be globally unique in this project.
-        Duplicate order IDs or previously registered sensors return 409. When two warehouses race to create
-        the same order, the losing request can use EP02 after the existing order is confirmed. Only data
-        relevant to monitoring is accepted.
+      description: Called by the Logistics simulator when the first monitored volume is ready for
+        dispatch. Persist the order, customer data, volumes, products and sensor associations atomically.
+        All received volumes start IN_TRANSIT and their sensors active. The order ID is supplied by
+        Logistics. Package numbers must be unique within this order; sensor IDs must be globally unique
+        in this project. Duplicate order IDs or previously registered sensors return 409. When two
+        warehouses race to create the same order, the losing request can use EP02 after the existing
+        order is confirmed. Only data relevant to monitoring is accepted. A new customer.id creates a
+        domain customer record even without a login account; CUSTOMER login accounts are seeded
+        separately for academic testing and linked to this ID. If a pre-existing customer ID has a
+        different name, return 409 without updating the existing customer. Only one historical
+        association is allowed per sensor ID, including after delivery. PRODUCT_PACKAGING contains
+        exactly one product line with quantity 1, because the original product box is the shipping
+        volume. After 409 or an uncertain response, LOGISTICS can verify EP04-EP06 and announce genuinely
+        missing volumes with EP02.
       operationId: createOrder
       x-endpoint-id: EP01
       x-roles:
@@ -119,13 +127,13 @@ paths:
       description: Return an array ordered by ascending external order ID. By default, show IN_TRANSIT
         orders. status=DELIVERED allows read-only verification of previously monitored orders; delivery
         does not delete stored information. An empty result is []. No pagination is introduced for this
-        academic test dataset. MANAGER and LOGISTICS can inspect all orders. CUSTOMER is restricted by
-        the server to orders whose customer.id matches the authenticated account; caller-supplied IDs
-        never grant access. A request for another customer's resource returns 404.
+        academic test dataset. MANAGER can inspect all orders. CUSTOMER is restricted by the server to
+        orders whose customer.id matches the authenticated account; caller-supplied IDs never grant
+        access. A request for another customer's resource returns 404. LOGISTICS does not use order
+        listing; it may consult EP04-EP06 for reconciliation.
       operationId: listOrders
       x-endpoint-id: EP03
       x-roles:
-      - LOGISTICS
       - MANAGER
       - CUSTOMER
       parameters:
@@ -172,12 +180,17 @@ paths:
       tags:
       - Packages
       summary: EP02. Add a monitored volume to an existing order
-      description: Called by Logistics for an additional volume, including one prepared in another warehouse.
-        Register its products and sensor associations atomically; the sensors become active. The order
-        must be IN_TRANSIT. Validate the package number within the order and all sensor IDs before inserting
-        anything. A delivered order, duplicate package number or already registered sensor returns 409.
-        The same order can receive several additional volumes through successive calls. The pressure-equipped
-        third-volume example is an illustrative test extension, not an additional requirement.
+      description: Called by Logistics for an additional volume, including one prepared in another
+        warehouse. Register its products and sensor associations atomically; the sensors become active.
+        The order must be IN_TRANSIT. Validate the package number within the order and all sensor IDs
+        before inserting anything. A delivered order, duplicate package number or already registered
+        sensor returns 409. The same order can receive several additional volumes through successive
+        calls. The pressure-equipped third-volume example is an illustrative test extension, not an
+        additional requirement. PRODUCT_PACKAGING contains exactly one product line of quantity 1. A
+        sensor with productCode=null covers all products in the shipping volume; a non-null code must
+        identify a product in this volume. An already-registered physical sensor cannot be reused in any
+        later order in this academic version. LOGISTICS uses EP04-EP06 to verify existing data before
+        retrying a failed/uncertain registration.
       operationId: addPackage
       x-endpoint-id: EP02
       x-roles:
@@ -280,12 +293,13 @@ paths:
       tags:
       - Packages
       summary: EP05. List the monitored volumes of an order
-      description: Return the registered monitored volumes of this order, sorted by ascending volume number.
-        Include delivered volumes so that partial deliveries can be displayed; their sensors are inactive.
-        Additional volumes may still be announced while the order remains IN_TRANSIT. MANAGER and LOGISTICS
-        can inspect all orders. CUSTOMER is restricted by the server to orders whose customer.id matches
-        the authenticated account; caller-supplied IDs never grant access. A request for another customer's
-        resource returns 404.
+      description: Return the registered monitored volumes of this order, sorted by ascending volume
+        number. Include delivered volumes so that partial deliveries can be displayed; their sensors are
+        inactive. Additional volumes may still be announced while the order remains IN_TRANSIT. MANAGER
+        and LOGISTICS can inspect all orders. CUSTOMER is restricted by the server to orders whose
+        customer.id matches the authenticated account; caller-supplied IDs never grant access. A request
+        for another customer's resource returns 404. LOGISTICS read access is strictly for confirming
+        previous registrations and resolving repeated POST requests; it cannot modify this resource.
       operationId: listPackages
       x-endpoint-id: EP05
       x-roles:
@@ -343,10 +357,12 @@ paths:
       - Orders
       summary: EP04. Get an order
       description: Return essential order information, customer identification and the numbers of all
-        registered monitored volumes. Each volume is addressed by this order ID and its own number. MANAGER
-        and LOGISTICS can inspect all orders. CUSTOMER is restricted by the server to orders whose customer.id
-        matches the authenticated account; caller-supplied IDs never grant access. A request for another
-        customer's resource returns 404.
+        registered monitored volumes. Each volume is addressed by this order ID and its own number.
+        MANAGER and LOGISTICS can inspect all orders. CUSTOMER is restricted by the server to orders
+        whose customer.id matches the authenticated account; caller-supplied IDs never grant access. A
+        request for another customer's resource returns 404. LOGISTICS read access is strictly for
+        confirming previous registrations and resolving repeated POST requests; it cannot modify this
+        resource.
       operationId: getOrder
       x-endpoint-id: EP04
       x-roles:
@@ -392,9 +408,11 @@ paths:
       description: Return volume details, including the warehouse, type of packaging, products and sensor
         associations. A productCode on a sensor identifies the product whose original packaging carries
         that sensor; null applies to the volume packaging. Both the order ID and the volume number must
-        match. MANAGER and LOGISTICS can inspect all orders. CUSTOMER is restricted by the server to orders
-        whose customer.id matches the authenticated account; caller-supplied IDs never grant access. A
-        request for another customer's resource returns 404.
+        match. MANAGER and LOGISTICS can inspect all orders. CUSTOMER is restricted by the server to
+        orders whose customer.id matches the authenticated account; caller-supplied IDs never grant
+        access. A request for another customer's resource returns 404. LOGISTICS read access is strictly
+        for confirming previous registrations and resolving repeated POST requests; it cannot modify this
+        resource.
       operationId: getPackage
       x-endpoint-id: EP06
       x-roles:
@@ -448,12 +466,14 @@ paths:
       tags:
       - Orders
       summary: EP07. Mark the complete order as delivered
-      description: The Logistics simulator explicitly confirms that the complete order has been delivered
+      description: 'The Logistics simulator explicitly confirms that the complete order has been delivered
         to the customer. Atomically set the order and all its registered volumes to DELIVERED and deactivate
         every associated sensor. Future messages from these sensors are ignored (EP11); no further volumes
-        can be added. Repeating DELIVERED succeeds without further side effects. No other status value
-        or reopening is supported. Serialize this transaction with sensor registration and reading acceptance
-        so no reading is stored after delivery has taken effect.
+        can be added. Repeating DELIVERED succeeds without further side effects. No other status value or reopening
+        is supported. Serialize this transaction with sensor registration and reading acceptance so no reading
+        is stored after delivery has taken effect. This explicit complete-delivery event is required even if
+        every currently registered volume is already DELIVERED: other warehouses may have unannounced volumes.
+        Partial delivery alone never closes the order.'
       operationId: deliverOrder
       x-endpoint-id: EP07
       x-roles:
@@ -507,11 +527,13 @@ paths:
       - Packages
       summary: EP08. Mark a single volume as delivered
       description: 'Atomically mark just this volume DELIVERED and deactivate all its sensors. Other volumes
-        and their sensors are unaffected. Repeating the notification is idempotent, including after the
-        whole order has been delivered. Proposed lifecycle decision: do not automatically close the order
-        when all currently known volumes are delivered, because other warehouses may still announce additional
-        volumes. Complete order delivery is communicated separately through EP07. Serialize delivery with
-        reading acceptance to ensure that subsequent readings are ignored.'
+        and their sensors are unaffected. Repeating the notification is idempotent, including after the whole
+        order has been delivered. Proposed lifecycle decision: do not automatically close the order when all
+        currently known volumes are delivered, because other warehouses may still announce additional volumes.
+        Complete order delivery is communicated separately through EP07. Serialize delivery with reading acceptance
+        to ensure that subsequent readings are ignored. An order remains IN_TRANSIT even when all currently
+        registered volumes are DELIVERED; only EP07 closes it, avoiding premature closure when additional warehouses
+        have not yet announced their volumes.'
       operationId: deliverPackage
       x-endpoint-id: EP08
       x-roles:
@@ -564,15 +586,15 @@ paths:
       - Sensors
       summary: EP09. List registered sensors
       description: Return sensors ordered by sensor ID. By default, only active sensors are returned.
-        active=false selects inactive sensors. Optional type, orderId and packageNumber filters are combined;
-        packageNumber requires orderId. Filters never bypass customer scoping. An empty selection returns
-        []. MANAGER and LOGISTICS can inspect all orders. CUSTOMER is restricted by the server to orders
-        whose customer.id matches the authenticated account; caller-supplied IDs never grant access. A
-        request for another customer's resource returns 404.
+        active=false selects inactive sensors. Optional type, orderId and packageNumber filters are
+        combined; packageNumber requires orderId. Filters never bypass customer scoping. An empty
+        selection returns []. MANAGER can inspect all orders. CUSTOMER is restricted by the server to
+        orders whose customer.id matches the authenticated account; caller-supplied IDs never grant
+        access. A request for another customer's resource returns 404. An inactive sensor stays queryable
+        but is not reassigned or reactivated for another order in this version.
       operationId: listSensors
       x-endpoint-id: EP09
       x-roles:
-      - LOGISTICS
       - MANAGER
       - CUSTOMER
       parameters:
@@ -621,15 +643,15 @@ paths:
       tags:
       - Sensors
       summary: EP10. Get a sensor and its associations
-      description: Return the sensor type, monitoring state and the volume/order/product association.
-        An inactive sensor remains queryable for verification, but cannot create new readings. MANAGER
-        and LOGISTICS can inspect all orders. CUSTOMER is restricted by the server to orders whose customer.id
-        matches the authenticated account; caller-supplied IDs never grant access. A request for another
-        customer's resource returns 404.
+      description: Return the sensor type, monitoring state and the volume/order/product association. An
+        inactive sensor remains queryable for verification, but cannot create new readings. MANAGER can
+        inspect all orders. CUSTOMER is restricted by the server to orders whose customer.id matches the
+        authenticated account; caller-supplied IDs never grant access. A request for another customer's
+        resource returns 404. Historic association remains immutable; no sensor reuse or reactivation is
+        available in this version.
       operationId: getSensor
       x-endpoint-id: EP10
       x-roles:
-      - LOGISTICS
       - MANAGER
       - CUSTOMER
       parameters:
@@ -665,18 +687,22 @@ paths:
       tags:
       - Readings
       summary: EP11. Receive a sensor message
-      description: The sensor simulator submits exactly one message containing sensorId and value. Identify
-        the registered sensor and derive its type, unit, order, volume and optional product from server
-        data. For an active sensor, validate the value shape/type, assign the server UTC receipt timestamp
-        and persist the reading atomically (201). Temperature, pressure and GPS are sent periodically
-        by the simulator; acceleration is sent only when the sensor's compile-time/factory threshold is
-        exceeded. Every accepted acceleration message is available as an impact through EP14. The example
-        value of 5g is not a universal threshold. For a syntactically valid message from a known inactive
-        sensor, return 200 with accepted=false and persist nothing; do not update its latest value and
-        do not reactivate it. This includes sensors deactivated by volume or order delivery. An unknown
-        sensor returns 404 and is not auto-created. A numeric/GPS payload incompatible with an active
-        sensor returns 400. Delivery and acceptance must be serialized so that a message processed after
-        delivery cannot be saved.
+      description: 'The sensor simulator submits exactly one message containing sensorId, messageId and value.
+        messageId identifies one physical emission, is unique per sensor and is preserved across retries. Identify
+        the registered sensor and derive type, unit, order, volume and optional product from server data. For
+        a valid message from an active sensor, check (sensorId, messageId) atomically: the first accepted message
+        is timestamped at server UTC receipt time, persisted and returned with 201. A retry with identical
+        content returns 200 with the original Reading, without another history entry or impact. Reusing the
+        same messageId for a different value returns 409 without persistence. Temperature, pressure and GPS
+        are sent periodically; acceleration messages are emitted only when the factory threshold is exceeded.
+        An accepted acceleration reading generates exactly one impact. If a message arrives before the sensor
+        has been registered, the server returns 404 without persistence; the simulator keeps that message and
+        retries after Logistics registration, retaining messageId. For a known inactive sensor, any syntactically
+        valid message (including a retry) returns 200 with accepted=false; no reading or impact is written,
+        no latest value is changed, and the sensor stays inactive. This inactivity check takes precedence over
+        deduplication. An unknown sensor returns 404 and is never auto-created. Malformed messages or values
+        incompatible with active sensors return 400. Delivery, reading acceptance and deduplication must be
+        serialized to prevent post-delivery writes.'
       operationId: receiveReading
       x-endpoint-id: EP11
       x-roles:
@@ -691,18 +717,22 @@ paths:
               temperature:
                 value:
                   sensorId: TEMP-001
+                  messageId: MSG-TEMP-001
                   value: -18.5
               pressure:
                 value:
                   sensorId: PRESS-003
+                  messageId: MSG-PRESS-001
                   value: 1013.25
               acceleration:
                 value:
                   sensorId: ACC-002
+                  messageId: MSG-ACC-001
                   value: 5.0
               gps:
                 value:
                   sensorId: GPS-002
+                  messageId: MSG-GPS-001
                   value:
                     latitude: 39.7436
                     longitude: -8.8071
@@ -773,18 +803,33 @@ paths:
         '500':
           $ref: '#/components/responses/InternalError'
         '200':
-          description: 'Known inactive sensor: acknowledge and ignore the message without storing a reading
-            or impact.'
+          description: 'Known inactive sensor: acknowledge and ignore; or active sensor repeated with identical
+            sensorId/messageId and content: return its original Reading without another write.'
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/IgnoredReading'
+                oneOf:
+                - $ref: '#/components/schemas/Reading'
+                - $ref: '#/components/schemas/IgnoredReading'
               examples:
                 ignored:
                   value:
                     sensorId: TEMP-001
                     accepted: false
                     reason: INACTIVE_SENSOR
+                duplicateAccepted:
+                  value:
+                    id: 1001
+                    sensorId: TEMP-001
+                    type: TEMPERATURE
+                    orderId: 23456
+                    packageNumber: 1
+                    productCode: null
+                    timestamp: '2026-11-01T14:30:00Z'
+                    value: -18.5
+                    unit: C
+        '409':
+          $ref: '#/components/responses/Conflict'
   /sensors/{sensorId}/readings:
     get:
       tags:
@@ -793,13 +838,13 @@ paths:
       description: Return accepted readings ordered by timestamp ascending, then by reading ID ascending.
         from and to are optional inclusive UTC-comparable receipt-time bounds. Empty history returns [].
         Historical readings remain available after delivery, but ignored messages never appear in this
-        history. MANAGER and LOGISTICS can inspect all orders. CUSTOMER is restricted by the server to
-        orders whose customer.id matches the authenticated account; caller-supplied IDs never grant access.
-        A request for another customer's resource returns 404.
+        history. MANAGER can inspect all orders. CUSTOMER is restricted by the server to orders whose
+        customer.id matches the authenticated account; caller-supplied IDs never grant access. A request
+        for another customer's resource returns 404. Retries with identical sensorId/messageId do not
+        create another history entry.
       operationId: listSensorReadings
       x-endpoint-id: EP12
       x-roles:
-      - LOGISTICS
       - MANAGER
       - CUSTOMER
       parameters:
@@ -848,14 +893,14 @@ paths:
         reading is the greatest (timestamp, id) pair. Return reading=null when an active sensor has no
         accepted readings; do not silently omit it. Inactive sensors are never included. type=TEMPERATURE
         implements the manager/customer temperature queries in the brief; omitting type selects all four
-        sensor types. Optional orderId/packageNumber filters narrow the result without changing authorization.
-        MANAGER and LOGISTICS can inspect all orders. CUSTOMER is restricted by the server to orders whose
-        customer.id matches the authenticated account; caller-supplied IDs never grant access. A request
-        for another customer's resource returns 404.
+        sensor types. Optional orderId/packageNumber filters narrow the result without changing
+        authorization. MANAGER can inspect all orders. CUSTOMER is restricted by the server to orders
+        whose customer.id matches the authenticated account; caller-supplied IDs never grant access. A
+        request for another customer's resource returns 404. Accepted duplicate messages return their
+        original reading and do not change the latest value.
       operationId: listLatestReadings
       x-endpoint-id: EP13
       x-roles:
-      - LOGISTICS
       - MANAGER
       - CUSTOMER
       parameters:
@@ -953,20 +998,21 @@ paths:
       tags:
       - Impacts
       summary: EP14. Get impacts and the affected products, volumes and orders
-      description: Return a read-only view of accepted acceleration readings, ordered by timestamp descending
-        and reading ID descending. Each impact includes acceleration in g, receipt time, the affected
-        products and the related volume/order/customer. The frontend can describe an impact to a customer
-        and provide the manager with links to EP04 and EP06. Sensors attached to a specific product affect
-        that product; volume-level sensors affect every product in the volume. Optional orderId/packageNumber
-        and inclusive from/to filters are combined. Previously recorded impacts remain queryable after
-        delivery; messages ignored after delivery never create impacts. No email, editable alerts or extra
-        threshold-management service is included. MANAGER and LOGISTICS can inspect all orders. CUSTOMER
-        is restricted by the server to orders whose customer.id matches the authenticated account; caller-supplied
-        IDs never grant access. A request for another customer's resource returns 404.
+      description: Return a read-only view of accepted acceleration readings, ordered by timestamp
+        descending and reading ID descending. Each impact includes acceleration in g, receipt time, the
+        affected products and the related volume/order/customer. The frontend can describe an impact to a
+        customer and provide the manager with links to EP04 and EP06. Sensors attached to a specific
+        product affect that product; volume-level sensors affect every product in the volume. Optional
+        orderId/packageNumber and inclusive from/to filters are combined. Previously recorded impacts
+        remain queryable after delivery; messages ignored after delivery never create impacts. No email,
+        editable alerts or extra threshold-management service is included. MANAGER can inspect all
+        orders. CUSTOMER is restricted by the server to orders whose customer.id matches the
+        authenticated account; caller-supplied IDs never grant access. A request for another customer's
+        resource returns 404. Only the first accepted message for each (sensorId, messageId) generates an
+        impact; retries never create duplicates.
       operationId: listImpacts
       x-endpoint-id: EP14
       x-roles:
-      - LOGISTICS
       - MANAGER
       - CUSTOMER
       parameters:
@@ -1026,13 +1072,17 @@ components:
           type: integer
           format: int64
           minimum: 1
-          description: Customer identifier supplied by Logistics. Customer access is matched to the authenticated
-            account, not to a caller-selected identity.
+          description: Customer identifier supplied by Logistics. Customer access is matched to the
+            authenticated account, not to a caller-selected identity.
         name:
           type: string
           minLength: 1
           maxLength: 120
           description: Customer name needed to identify the customer associated with an order.
+      description: A customer domain record is created when Logistics first registers its ID. A
+        subsequent registration with the same ID but a different name conflicts (409). Login accounts are
+        provisioned locally for the academic scenario and linked by customer ID; creating a domain
+        customer record does not create credentials.
     ProductType:
       type: string
       enum:
@@ -1048,7 +1098,9 @@ components:
       - PRODUCT_PACKAGING
       - STANDARD_BOX
       description: Proposed compile-time packaging types. PRODUCT_PACKAGING means the original product
-        box is also the shipping volume; no additional outer box is required.
+        box is also the shipping volume and therefore contains exactly one product line with quantity 1.
+        Other packaging types may carry multiple product lines; configuration is not managed by API
+        endpoints.
     SensorType:
       type: string
       enum:
@@ -1089,7 +1141,8 @@ components:
           type: integer
           minimum: 1
       description: A product line in a volume. This records relevant logistics data; it does not create
-        or manage product types or an e-commerce catalogue. Product codes must be unique within one volume.
+        or manage product types or an e-commerce catalogue. Product codes must be unique within one
+        volume.
     SensorRegistration:
       type: object
       additionalProperties: false
@@ -1115,9 +1168,11 @@ components:
           description: Product in this volume whose packaging contains the sensor. Null or omitted means
             a sensor in the shipping packaging, applicable to all products in that volume.
           default: null
-      description: Registration also associates and activates the sensor. A non-null productCode must
-        exist among this volume's products. Sensor types and factory configuration are not editable through
-        this API.
+      description: Registration associates and activates the sensor. A non-null productCode must
+        reference a product in this shipping volume; null/omitted means the sensor is in the volume
+        packaging and affects all contained products. Sensor IDs may never be re-registered or reused
+        across orders in this scoped version. Sensor types and factory configuration are not editable
+        through the API.
     PackageCreate:
       type: object
       additionalProperties: false
@@ -1132,8 +1187,7 @@ components:
           type: integer
           format: int64
           minimum: 1
-          description: Logistics volume number, unique within its order; this is not a global package
-            ID.
+          description: Logistics volume number, unique within its order; this is not a global package ID.
         warehouseId:
           type: integer
           format: int64
@@ -1151,9 +1205,25 @@ components:
           items:
             $ref: '#/components/schemas/SensorRegistration'
           minItems: 1
-      description: A monitored shipping volume ready for dispatch. At least one active sensor is required.
-        Product codes and sensor IDs must not be repeated within the request. Packaging and product type
-        compatibility is checked against the compile-time configuration.
+      description: A monitored shipping volume ready for dispatch. At least one active sensor is
+        required. Product codes and sensor IDs must not be repeated within the request. Packaging and
+        product type compatibility is checked against the compile-time configuration. For
+        PRODUCT_PACKAGING, products must contain exactly one product line with quantity 1.
+      allOf:
+      - if:
+          properties:
+            packagingType:
+              const: PRODUCT_PACKAGING
+          required:
+          - packagingType
+        then:
+          properties:
+            products:
+              maxItems: 1
+              items:
+                properties:
+                  quantity:
+                    const: 1
     OrderCreate:
       type: object
       additionalProperties: false
@@ -1176,7 +1246,8 @@ components:
           minItems: 1
       description: The first monitored volume triggers registration of the order. One or more initially
         ready volumes can be supplied; further volumes arrive through EP02. Payment, basket and unrelated
-        checkout details are deliberately absent.
+        checkout details are deliberately absent. Registration is atomic. A new customer ID is recorded
+        in the domain without creating credentials; inconsistent existing customer names conflict (409).
     Order:
       type: object
       additionalProperties: false
@@ -1203,8 +1274,8 @@ components:
           minItems: 1
           uniqueItems: true
       description: Order representation. packageNumbers contains the monitored volumes received so far,
-        in ascending order; it is not a declaration that no additional volumes will arrive. Volume details
-        are available through EP05 and EP06.
+        in ascending order; it is not a declaration that no additional volumes will arrive. Volume
+        details are available through EP05 and EP06.
     PackageSummary:
       type: object
       additionalProperties: false
@@ -1299,8 +1370,24 @@ components:
           items:
             $ref: '#/components/schemas/PackageSensor'
           minItems: 1
-      description: Volume detail, including contained products and sensor associations. A delivered volume
-        always has inactive sensors.
+      description: Volume detail, including contained products and sensor associations. A delivered
+        volume always has inactive sensors. For PRODUCT_PACKAGING, products must contain exactly one
+        product line with quantity 1.
+      allOf:
+      - if:
+          properties:
+            packagingType:
+              const: PRODUCT_PACKAGING
+          required:
+          - packagingType
+        then:
+          properties:
+            products:
+              maxItems: 1
+              items:
+                properties:
+                  quantity:
+                    const: 1
     DeliveryUpdate:
       type: object
       additionalProperties: false
@@ -1365,13 +1452,14 @@ components:
           type: number
           minimum: -180
           maximum: 180
-      description: 'Proposed GPS representation: WGS84 latitude/longitude in decimal degrees. No altitude
-        or external map provider is required.'
+      description: 'Proposed GPS representation: WGS84 latitude/longitude in decimal degrees. No altitude or
+        external map provider is required.'
     NumericReadingInput:
       type: object
       additionalProperties: false
       required:
       - sensorId
+      - messageId
       - value
       properties:
         sensorId:
@@ -1379,16 +1467,25 @@ components:
           minLength: 1
           maxLength: 64
           pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
+        messageId:
+          type: string
+          minLength: 1
+          maxLength: 80
+          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
+          description: Unique identifier for one physical emission from this sensor. Reuse on retries;
+            never reuse for a distinct measurement.
         value:
           type: number
-      description: Used by temperature (degrees Celsius), atmospheric pressure (hPa) and acceleration
-        (g) sensors. The registered sensor determines the type and unit; the sender does not supply either.
-        For an active pressure sensor the value must be positive; for active acceleration it must be non-negative.
+      description: Used by temperature (degrees Celsius), atmospheric pressure (hPa) and acceleration (g)
+        sensors. The registered sensor determines the type and unit; the sender does not supply either.
+        For an active pressure sensor the value must be positive; for active acceleration it must be
+        non-negative. Every message also contains messageId for retry deduplication.
     PositionReadingInput:
       type: object
       additionalProperties: false
       required:
       - sensorId
+      - messageId
       - value
       properties:
         sensorId:
@@ -1396,18 +1493,26 @@ components:
           minLength: 1
           maxLength: 64
           pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
+        messageId:
+          type: string
+          minLength: 1
+          maxLength: 80
+          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
+          description: Unique identifier for one physical emission from this sensor. Reuse on retries;
+            never reuse for a distinct measurement.
         value:
           $ref: '#/components/schemas/Position'
-      description: Used by a registered GPS sensor. The message contains the sensor identifier and position
-        only.
+      description: Used by a registered GPS sensor. The message contains the sensor identifier and
+        position only. Every message also contains messageId for retry deduplication.
     ReadingInput:
       oneOf:
       - $ref: '#/components/schemas/NumericReadingInput'
       - $ref: '#/components/schemas/PositionReadingInput'
-      description: Exactly one sensor message. A server-assigned receipt timestamp is mandatory in stored
-        output, never in input. Additional properties such as timestamp, orderId, packageNumber, type
-        and unit are rejected. Numeric versus GPS payload compatibility is checked against the registered
-        sensor.
+      description: Exactly one sensor message, with sensorId, messageId and value. messageId is generated
+        by the simulator for one physical emission and preserved for retries, including a retry after an
+        unknown-sensor 404. The server assigns the receipt timestamp; inputs must not provide timestamp,
+        orderId, packageNumber, type or unit. Value shape (numeric or GPS) is validated against the
+        registered active sensor.
     TemperatureMeasurement:
       type: object
       additionalProperties: false
@@ -1918,7 +2023,8 @@ components:
           type: string
           const: INACTIVE_SENSOR
       description: The request is acknowledged but no reading, impact, timestamp record or latest-reading
-        update is persisted.
+        update is persisted. All valid messages from an inactive sensor are ignored, including retries of
+        readings accepted before delivery.
     Impact:
       type: object
       additionalProperties: false
@@ -1970,8 +2076,8 @@ components:
       description: Read-only projection of an accepted acceleration message, not an independent editable
         alert. products contains the associated product when productCode is set; otherwise it contains
         all products in the affected volume. Each accepted acceleration reading yields one impact. The
-        factory threshold is enforced by the sensor/simulator; the backend does not invent a universal
-        5g threshold.
+        factory threshold is enforced by the sensor/simulator; the backend does not invent a universal 5g
+        threshold. A repeated messageId for the same sensor cannot generate a second impact.
     Error:
       type: object
       additionalProperties: false
@@ -2067,8 +2173,8 @@ components:
       description: Inclusive upper bound for the backend receipt timestamp.
   responses:
     BadRequest:
-      description: Malformed JSON, invalid field, incompatible sensor value/type, unsupported compile-time
-        type or invalid query combination.
+      description: Malformed JSON, invalid field, incompatible sensor value/type, unsupported
+        compile-time type or invalid query combination.
       content:
         application/json:
           schema:
@@ -2077,8 +2183,8 @@ components:
             error:
               value:
                 code: INVALID_REQUEST
-                message: Malformed JSON, invalid field, incompatible sensor value/type, unsupported compile-time
-                  type or invalid query combination.
+                message: Malformed JSON, invalid field, incompatible sensor value/type, unsupported
+                  compile-time type or invalid query combination.
     Unauthorized:
       description: Missing or invalid HTTP Basic credentials.
       content:
@@ -2118,11 +2224,12 @@ components:
             error:
               value:
                 code: NOT_FOUND
-                message: Resource does not exist, or is outside the authenticated customer's orders. Ingestion
-                  uses this status for an unregistered sensor.
+                message: Resource does not exist, or is outside the authenticated customer's orders.
+                  Ingestion uses this status for an unregistered sensor.
     Conflict:
-      description: Duplicate identifier, already-associated sensor, delivered order or a conflicting logistics
-        operation. No partial change is committed.
+      description: Duplicate identifier, already-associated sensor, delivered order or a conflicting
+        logistics operation. No partial change is committed. For EP11, a previously used
+        (sensorId,messageId) with a different value is also a conflict.
       content:
         application/json:
           schema:
@@ -2131,8 +2238,8 @@ components:
             error:
               value:
                 code: CONFLICT
-                message: Duplicate identifier, already-associated sensor, delivered order or a conflicting
-                  logistics operation. No partial change is committed.
+                message: Duplicate identifier, already-associated sensor, delivered order or a
+                  conflicting logistics operation. No partial change is committed.
     UnsupportedMediaType:
       description: 'The request body must use Content-Type: application/json.'
       content:
@@ -2159,12 +2266,12 @@ components:
     basicAuth:
       type: http
       scheme: basic
-      description: Proposed self-contained authentication using locally provisioned test accounts. Role
-        and customer identity are obtained by the server. LOGISTICS simulates logistics; MANAGER reads
-        all data; CUSTOMER reads only its own orders; SENSOR is a technical simulator account allowed
-        to send messages for the simulated registered sensors. This is not a real-device provisioning
-        protocol. No signup, external identity provider or user-management API is introduced. Use HTTPS
-        except for loopback-only development.
+      description: Self-contained authentication using seeded local test accounts. LOGISTICS registers
+        orders/volumes, reports delivery and may read EP04-EP06 only to reconcile uncertain or repeated
+        registrations. MANAGER reads all monitoring data, CUSTOMER reads only data for their server-bound
+        customer ID and SENSOR is a technical simulator account that may POST readings. No signup or
+        external identity provider is required. Creating a new domain customer through Logistics does not
+        automatically create login credentials. Use HTTPS except in loopback-only development.
 x-source-document:
   file: DAE-2026-27-1S-ENUNCIADO_PROJETO.pdf
   functional-scope-pages:
@@ -2182,36 +2289,50 @@ x-design-decisions:
 - The routes, English JSON identifiers, response DTOs and status codes are proposed here; they are not
   prescribed by the brief. Portuguese descriptions in the Word file retain the brief's terminology and
   endpoint-example structure.
-- HTTP Basic with seeded local accounts is a minimal proposed mechanism to enforce customer ownership
-  without adding login/user-management endpoints. Roles are documented in x-roles; OpenAPI itself does
-  not enforce these business permissions.
+- HTTP Basic with seeded test accounts separates domain customers from login identities. MANAGER and
+  CUSTOMER read monitoring data, while LOGISTICS only has read access to EP04-EP06 for reconciliation and
+  owns registration/delivery. Customer ownership always comes from server-linked identities.
 - The sensor simulator uses a technical SENSOR account. Real hardware identities, sensor-key provisioning
   and external authentication are outside this self-contained project.
 - Only monitored volumes need to be announced. An order can span multiple warehouses and each volume may
   have multiple products and sensors. Package numbers are local to an order; sensor IDs are global.
-- A null productCode associates a sensor with the shipping packaging and all contained products; a productCode
-  associates it with that product's original packaging within the volume.
-- Volume and order registration activates sensors immediately. Independent sensor reactivation, replacement
-  and reuse across orders are not introduced. A lack of messages, including battery exhaustion, is not
-  a reliable delivery signal.
-- The proposed states are IN_TRANSIT and DELIVERED. A whole-order logistics notification closes the order.
-  Individual volume delivery does not automatically close it because not-yet-announced volumes may exist.
-  This aggregation rule is not specified in the brief.
-- Delivery and telemetry acceptance are atomic and serialized. After delivery takes effect, the affected
-  sensors stay inactive and subsequent valid messages are acknowledged with accepted=false, without persistence
-  or generated impacts.
+- A null productCode associates a sensor with the shipping packaging and all contained products; a
+  productCode associates it with that product's original packaging within the volume.
+- Volume and order registration activate sensors immediately. Each physical sensor ID is registered once
+  in this academic scope, never reused or reactivated even after delivery; historical associations remain
+  unambiguous. Exhausted batteries or missing readings do not automatically mean delivery.
+- The states are IN_TRANSIT and DELIVERED. Only EP07 explicitly closes an order; even if all known
+  volumes were individually delivered, additional warehouses may still announce further volumes. EP08
+  affects one volume only. This aggregation rule is a justified design choice not specified by the brief.
+- Delivery, telemetry acceptance and retry deduplication are atomic and serialized. After delivery,
+  syntactically valid messages are always acknowledged but ignored, including retries, and create no
+  reading or impact.
 - Previously accepted data is retained for read-only verification; delivery stops monitoring rather than
-  deleting the history. Current-order lists default to IN_TRANSIT and latest-reading queries include active
-  sensors only.
-- The proposed wire units are C (degrees Celsius), hPa, g and decimal GPS degrees. GPS uses WGS84 latitude/longitude.
-  The backend timestamps receipt in UTC; presentation may convert time for display.
-- Acceleration messages already represent factory-threshold events. No universal impact threshold is inferred
-  from the example value of 5g, and no backend threshold-management endpoint is added.
-- Product and packaging enum values illustrate compile-time configurations. The four sensor categories
-  come directly from the brief. No dynamic type creation, catalogue, checkout, payment, imports or email-alert
-  APIs are introduced.
-- Simple ordered arrays are used for the finite academic scenario. Pagination, dashboards, delivery tracking
-  states beyond those necessary for monitoring, and other optional features are not added.
+  deleting the history. Current-order lists default to IN_TRANSIT and latest-reading queries include
+  active sensors only.
+- The proposed wire units are C (degrees Celsius), hPa, g and decimal GPS degrees. GPS uses WGS84
+  latitude/longitude. The backend timestamps receipt in UTC; presentation may convert time for display.
+- Acceleration messages already represent factory-threshold events. No universal impact threshold is
+  inferred from the example value of 5g, and no backend threshold-management endpoint is added.
+- Product and packaging enums illustrate compile-time configuration; PRODUCT_PACKAGING holds exactly one
+  product line of quantity 1. The sensor types are those in the brief. No catalogue, checkout, payment,
+  type-management or email-alert endpoints are added.
+- Simple ordered arrays are used for the finite academic scenario. Pagination, dashboards, delivery
+  tracking states beyond those necessary for monitoring, and other optional features are not added.
+- A customer domain record is first created from the Logistics customer.id/name. Registering the same id
+  with a different name yields 409, never a silent overwrite. Locally seeded CUSTOMER accounts link to
+  domain customer IDs; an unprovisioned customer can be recorded, but cannot log in until an account is
+  provisioned outside this API.
+- Every simulator sensor message has a mandatory messageId, unique per sensor emission. Retrying an
+  accepted message with the same sensorId/messageId and value returns 200 with the original Reading (no
+  extra impact); the same key with a changed value returns 409. This field extends the minimum message
+  content in the brief only to make retry behaviour deterministic.
+- A sensor sending before its registration gets 404; the frontend sensor simulator holds and retries the
+  same messageId after the Logistics registration is confirmed. The backend never creates unknown sensors
+  implicitly.
+- A repeated create-order or add-volume POST returns 409; LOGISTICS consults EP04-EP06 to verify what
+  persisted and announces only genuinely missing volumes with EP02. No partial persistence or
+  automatically duplicated volumes is allowed.
 x-required-startup-test-scenario:
 - Prepare local LOGISTICS, MANAGER, SENSOR and at least two CUSTOMER accounts with distinct customer IDs;
   customer ownership comes from these identities.
@@ -2219,10 +2340,17 @@ x-required-startup-test-scenario:
   warehouses and volumes, a volume with multiple sensors and the four sensor types.
 - Include accepted temperature, atmospheric-pressure, GPS and acceleration messages, an active sensor
   with no readings, and at least one order belonging to another customer.
-- Include an individually delivered volume, an entirely delivered order and messages ignored after delivery,
-  verifying no new history entries, latest values or impacts are created.
-- The displayed values are illustrative, not measured data. The pressure sensor in the third-volume example
-  extends the illustrative television scenario solely to exercise the required atmospheric-pressure category.
+- Include an individually delivered volume, an entirely delivered order and messages ignored after
+  delivery, verifying no new history entries, latest values or impacts are created.
+- The displayed values are illustrative, not measured data. The pressure sensor in the third-volume
+  example extends the illustrative television scenario solely to exercise the required
+  atmospheric-pressure category.
+- Demonstrate an unknown sensor message arriving before registration (404, then retry with the same
+  messageId succeeds), an accepted duplicate message (200, same reading ID and no second impact), and
+  different content with an already-used sensor/message key (409).
+- Verify that a PRODUCT_PACKAGING volume with multiple products or quantity greater than 1 is rejected
+  with 400; that conflicting customer identity returns 409; and that LOGISTICS can verify EP04-EP06 but
+  cannot query telemetry data.
 externalDocs:
   description: OpenAPI Specification 3.2.1 used for this contract.
   url: https://spec.openapis.org/oas/v3.2.1.html
