@@ -107,8 +107,8 @@ public class ReadingBean {
         packageBean.checkFilter(username, orderId, number);
         checkRange(from, to);
         Long customerId = accessBean.customerIdFor(username);
-        var jpql = new StringBuilder("SELECT r FROM Reading r JOIN FETCH r.sensor s "
-                + "JOIN FETCH s.shippingPackage p JOIN FETCH p.order o JOIN FETCH o.customer "
+        var jpql = new StringBuilder("SELECT r FROM Reading r JOIN r.sensor s "
+                + "JOIN s.shippingPackage p JOIN p.order o JOIN o.customer "
                 + "WHERE s.type = :type");
         var parameters = new LinkedHashMap<String, Object>();
         parameters.put("type", SensorType.ACCELERATION);

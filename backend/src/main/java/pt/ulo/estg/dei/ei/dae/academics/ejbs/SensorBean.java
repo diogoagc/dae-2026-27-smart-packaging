@@ -37,8 +37,8 @@ public class SensorBean {
             throws MyEntityNotFoundException {
         packageBean.checkFilter(username, orderId, number);
         Long customerId = accessBean.customerIdFor(username);
-        var jpql = new StringBuilder("SELECT s FROM Sensor s JOIN FETCH s.shippingPackage p "
-                + "JOIN FETCH p.order o JOIN FETCH o.customer WHERE s.active = :active");
+        var jpql = new StringBuilder("SELECT s FROM Sensor s JOIN s.shippingPackage p "
+                + "JOIN p.order o JOIN o.customer WHERE s.active = :active");
         var parameters = new LinkedHashMap<String, Object>();
         parameters.put("active", active);
         if (customerId != null) {
