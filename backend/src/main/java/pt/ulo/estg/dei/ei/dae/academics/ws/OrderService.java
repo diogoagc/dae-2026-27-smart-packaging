@@ -2,92 +2,75 @@ package pt.ulo.estg.dei.ei.dae.academics.ws;
 
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.ejb.EJB;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.*;
-import pt.ulo.estg.dei.ei.dae.academics.dtos.*;
-import pt.ulo.estg.dei.ei.dae.academics.ejbs.OrderBean;
-import pt.ulo.estg.dei.ei.dae.academics.ejbs.PackageBean;
-import pt.ulo.estg.dei.ei.dae.academics.exceptions.*;
 import java.util.List;
+import pt.ulo.estg.dei.ei.dae.academics.dtos.*;
+import pt.ulo.estg.dei.ei.dae.academics.ejbs.OrderQueryBean;
+import pt.ulo.estg.dei.ei.dae.academics.security.Authenticated;
 
 @Path("orders")
 @Produces(MediaType.APPLICATION_JSON)
 @Consumes(MediaType.APPLICATION_JSON)
-@RolesAllowed({"LOGISTICS", "MANAGER", "CUSTOMER"})
+@Authenticated
 public class OrderService {
-    @EJB
-    private OrderBean orderBean;
-    @EJB
-    private PackageBean packageBean;
-    @Context
-    private SecurityContext securityContext;
-    @Context
-    private UriInfo uriInfo;
+    @EJB private OrderQueryBean bean;
+    @Context private SecurityContext security;
 
     @GET
-    @Path("/")
-    public List<OrderDTO> getAllOrders(@QueryParam("status") String status) {
-        return OrderDTO.from(orderBean.findAll(securityContext.getUserPrincipal().getName(), QueryParameters.status(status)));
-    }
-
-    @POST
-    @Path("/")
-    @RolesAllowed("LOGISTICS")
-    public Response createOrder(OrderCreateDTO dto) throws Exception {
-        var order = orderBean.create(dto);
-        var location = uriInfo.getBaseUriBuilder().path("orders").path(String.valueOf(order.getId())).build();
-        return Response.created(location).entity(OrderDTO.from(order)).build();
+    @RolesAllowed({"MANAGER", "ADMIN"})
+    public List<OrderViews.Summary> orders() throws Exception {
+        return bean.orders();
     }
 
     @GET
-    @Path("{orderId}")
-    public OrderDTO getOrder(@PathParam("orderId") String id) throws MyEntityNotFoundException {
-        return OrderDTO.from(orderBean.find(QueryParameters.id(id, "orderId"), securityContext.getUserPrincipal().getName()));
+    @Path("{id}")
+    @RolesAllowed({"MANAGER", "ADMIN", "CUSTOMER"})
+    public OrderViews.Detail detail(@PathParam("id") long id) throws Exception {
+        return bean.detail(id, security.getUserPrincipal().getName());
     }
 
     @GET
-    @Path("{orderId}/packages")
-    public List<PackageSummaryDTO> getPackages(@PathParam("orderId") String id) throws MyEntityNotFoundException {
-        return PackageSummaryDTO.from(packageBean.findAll(QueryParameters.id(id, "orderId"), securityContext.getUserPrincipal().getName()));
-    }
-
-    @POST
-    @Path("{orderId}/packages")
-    @RolesAllowed("LOGISTICS")
-    public Response createPackage(@PathParam("orderId") String id, PackageCreateDTO dto) throws Exception {
-        if (dto == null) throw new IllegalArgumentException("The request body is required");
-        long orderId = QueryParameters.id(id, "orderId");
-        var shippingPackage = packageBean.create(orderId, dto);
-        var location = uriInfo.getBaseUriBuilder().path("orders").path(id).path("packages")
-                .path(String.valueOf(shippingPackage.getNumber())).build();
-        return Response.created(location).entity(PackageDTO.from(shippingPackage)).build();
+    @Path("mine")
+    @RolesAllowed("CUSTOMER")
+    public List<OrderViews.Mine> mine() throws Exception {
+        return bean.mine(security.getUserPrincipal().getName());
     }
 
     @GET
-    @Path("{orderId}/packages/{packageNumber}")
-    public PackageDTO getPackage(@PathParam("orderId") String id, @PathParam("packageNumber") String number)
-            throws MyEntityNotFoundException {
-        return PackageDTO.from(packageBean.findWithDetails(QueryParameters.id(id, "orderId"),
-                QueryParameters.id(number, "packageNumber"), securityContext.getUserPrincipal().getName()));
+    @Path("{id}/status")
+    @RolesAllowed({"MANAGER", "ADMIN", "CUSTOMER"})
+    public OrderViews.Status status(@PathParam("id") long id) throws Exception {
+        return bean.status(id, security.getUserPrincipal().getName());
     }
 
-    @PUT
-    @Path("{orderId}/status")
-    @RolesAllowed("LOGISTICS")
-    public OrderDTO deliverOrder(@PathParam("orderId") String id, DeliveryUpdateDTO dto) throws MyEntityNotFoundException {
-        if (dto == null) throw new IllegalArgumentException("The request body is required");
-        QueryParameters.delivered(dto.getStatus());
-        return OrderDTO.from(orderBean.deliver(QueryParameters.id(id, "orderId")));
+    @GET
+    @Path("{id}/history")
+    @RolesAllowed({"MANAGER", "ADMIN", "CUSTOMER"})
+    public List<OrderViews.History> orderHistory(@PathParam("id") long id) throws Exception {
+        return bean.orderHistory(id, security.getUserPrincipal().getName());
     }
 
-    @PUT
-    @Path("{orderId}/packages/{packageNumber}/status")
-    @RolesAllowed("LOGISTICS")
-    public PackageDTO deliverPackage(@PathParam("orderId") String id,
-                                     @PathParam("packageNumber") String number, DeliveryUpdateDTO dto)
-            throws MyEntityNotFoundException {
-        if (dto == null) throw new IllegalArgumentException("The request body is required");
-        QueryParameters.delivered(dto.getStatus());
-        return PackageDTO.from(packageBean.deliver(QueryParameters.id(id, "orderId"), QueryParameters.id(number, "packageNumber")));
+    @GET
+    @Path("{id}/packages")
+    @RolesAllowed({"MANAGER", "ADMIN", "CUSTOMER"})
+    public List<PackageViews.Summary> packages(@PathParam("id") long id) throws Exception {
+        return bean.packages(id, security.getUserPrincipal().getName());
+    }
+
+    @GET
+    @Path("{id}/products")
+    @RolesAllowed({"MANAGER", "ADMIN", "CUSTOMER"})
+    public List<PackageViews.OrderProduct> products(@PathParam("id") long id) throws Exception {
+        return bean.products(id, security.getUserPrincipal().getName());
+    }
+
+    @GET
+    @Path("{id}/alerts")
+    @RolesAllowed({"MANAGER", "ADMIN", "CUSTOMER"})
+    public List<AlertViews.OrderAlert> orderAlerts(@PathParam("id") long id) throws Exception {
+        return bean.orderAlerts(id, security.getUserPrincipal().getName());
     }
 }

@@ -2,47 +2,69 @@ package pt.ulo.estg.dei.ei.dae.academics.ws;
 
 import jakarta.annotation.security.RolesAllowed;
 import jakarta.ejb.EJB;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
 import jakarta.ws.rs.*;
 import jakarta.ws.rs.core.*;
-import pt.ulo.estg.dei.ei.dae.academics.dtos.*;
-import pt.ulo.estg.dei.ei.dae.academics.ejbs.SensorBean;
-import pt.ulo.estg.dei.ei.dae.academics.ejbs.ReadingBean;
-import pt.ulo.estg.dei.ei.dae.academics.exceptions.MyEntityNotFoundException;
 import java.util.List;
+import pt.ulo.estg.dei.ei.dae.academics.dtos.*;
+import pt.ulo.estg.dei.ei.dae.academics.ejbs.SensorQueryBean;
+import pt.ulo.estg.dei.ei.dae.academics.security.Authenticated;
 
 @Path("sensors")
 @Produces(MediaType.APPLICATION_JSON)
-@RolesAllowed({"LOGISTICS", "MANAGER", "CUSTOMER"})
+@Consumes(MediaType.APPLICATION_JSON)
+@Authenticated
 public class SensorService {
-    @EJB
-    private SensorBean sensorBean;
-    @EJB
-    private ReadingBean readingBean;
-    @Context
-    private SecurityContext securityContext;
+    @EJB private SensorQueryBean bean;
+    @Context private SecurityContext security;
 
     @GET
-    @Path("/")
-    public List<SensorDTO> getAllSensors(@QueryParam("type") String type, @QueryParam("active") String active,
-                                       @QueryParam("orderId") String orderId, @QueryParam("packageNumber") String number)
-            throws MyEntityNotFoundException {
-        return SensorDTO.from(sensorBean.findAll(securityContext.getUserPrincipal().getName(),
-                QueryParameters.type(type), QueryParameters.active(active),
-                QueryParameters.optionalId(orderId, "orderId"), QueryParameters.optionalId(number, "packageNumber")));
+    @RolesAllowed({"MANAGER", "ADMIN"})
+    public List<SensorViews.Summary> sensors() throws Exception {
+        return bean.sensors();
     }
 
     @GET
-    @Path("{sensorId}")
-    public SensorDTO getSensor(@PathParam("sensorId") String id) throws MyEntityNotFoundException {
-        return SensorDTO.from(sensorBean.find(QueryParameters.sensorId(id), securityContext.getUserPrincipal().getName()));
+    @Path("{id}")
+    @RolesAllowed({"MANAGER", "ADMIN", "CUSTOMER"})
+    public SensorViews.Detail sensorDetail(@PathParam("id") long id) throws Exception {
+        return bean.sensorDetail(id, security.getUserPrincipal().getName());
     }
 
     @GET
-    @Path("{sensorId}/readings")
-    public List<ReadingDTO> getReadings(@PathParam("sensorId") String id,
-                                       @QueryParam("from") String from, @QueryParam("to") String to)
-            throws MyEntityNotFoundException {
-        return ReadingDTO.from(readingBean.findHistory(QueryParameters.sensorId(id), securityContext.getUserPrincipal().getName(),
-                QueryParameters.time(from, "from"), QueryParameters.time(to, "to")));
+    @Path("active")
+    @RolesAllowed({"MANAGER", "ADMIN"})
+    public List<SensorViews.Brief> active() throws Exception {
+        return bean.active();
+    }
+
+    @GET
+    @Path("{id}/latest-reading")
+    @RolesAllowed({"MANAGER", "ADMIN", "CUSTOMER"})
+    public SensorViews.Latest latestReading(@PathParam("id") long id) throws Exception {
+        return bean.latestReading(id, security.getUserPrincipal().getName());
+    }
+
+    @POST
+    @Path("{id}/readings")
+    @RolesAllowed("SENSOR")
+    public Response receive(@PathParam("id") long id, @NotNull @Valid Requests.Reading body) throws Exception {
+        var reading = bean.receive(id, body);
+        return reading == null ? Response.noContent().build() : Response.status(201).entity(reading).build();
+    }
+
+    @GET
+    @Path("{id}/readings")
+    @RolesAllowed({"MANAGER", "ADMIN", "CUSTOMER"})
+    public List<SensorViews.Reading> readings(@PathParam("id") long id) throws Exception {
+        return bean.readings(id, security.getUserPrincipal().getName());
+    }
+
+    @GET
+    @Path("{id}/readings/acceleration")
+    @RolesAllowed({"MANAGER", "ADMIN", "CUSTOMER"})
+    public List<SensorViews.Acceleration> acceleration(@PathParam("id") long id) throws Exception {
+        return bean.acceleration(id, security.getUserPrincipal().getName());
     }
 }
