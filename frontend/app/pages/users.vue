@@ -42,18 +42,79 @@ async function submit() {
   finally { busy.value = false }
 }
 </script>
-<template><section class="panel"><h1>User administration</h1><RequestError :error="listError || error" />
-<form @submit.prevent="submit">
-<label>Operation<select v-model="mode"><option value="create">Create user</option><option value="edit">Edit profile</option>
-<option value="role">Change role</option><option value="status">Change status</option><option value="history">View activity</option></select></label>
-<label v-if="mode !== 'create'">User<select v-model="selected" required><option value="" disabled>Select user</option>
-<option v-for="u in users" :key="u.id" :value="u.id">{{ u.username }} · {{ u.role }} · {{ u.active ? 'Active' : 'Inactive' }}</option></select></label>
-<template v-if="mode === 'create'"><label>Username<input v-model.trim="form.username" maxlength="64" required /></label>
-<label>Password<input v-model="form.password" type="password" autocomplete="new-password" required /></label></template>
-<template v-if="['create','edit'].includes(mode)"><label>Name<input v-model.trim="form.name" required maxlength="120" /></label>
-<label>Email<input v-model.trim="form.email" type="email" required /></label></template>
-<label v-if="['create','role'].includes(mode)">Role<select v-model="form.role"><option>CUSTOMER</option><option>MANAGER</option><option>ADMIN</option></select></label>
-<label v-if="mode === 'status'"><input v-model="form.active" type="checkbox" /> Active</label>
-<button v-if="mode !== 'history'" :disabled="busy">Save</button></form><p role="status">{{ notice }}</p>
-<ApiTable v-if="selected && mode === 'history'" :key="historyKey" title="Activity history" :path="'/users/' + selected + '/history'" />
-</section></template>
+<template>
+  <div class="pm-settings">
+    <h1>User administration</h1>
+    <div class="pm-admin-grid">
+      <aside class="panel pm-controls">
+        <h2>Manage users</h2>
+        <label>Operation
+          <select v-model="mode" :disabled="busy">
+            <option value="create">Create user</option>
+            <option value="edit">Edit profile</option>
+            <option value="role">Change role</option>
+            <option value="status">Change status</option>
+            <option value="history">View activity</option>
+          </select>
+        </label>
+        <label v-if="mode !== 'create'">User
+          <select v-model="selected" :disabled="busy">
+            <option value="" disabled>Select user</option>
+            <option v-for="u in users" :key="u.id" :value="u.id">
+              {{ u.username }} · {{ u.role }} · {{ u.active ? 'Active' : 'Inactive' }}
+            </option>
+          </select>
+        </label>
+        <RequestError :error="listError" />
+      </aside>
+
+      <section v-if="mode !== 'history'" class="panel pm-editor">
+        <h2>{{ { create: 'Create user', edit: 'Edit profile', role: 'Change role', status: 'Change status' }[mode] }}</h2>
+        <p v-if="mode !== 'create' && !selected" class="pm-empty">Select a user to continue.</p>
+
+        <form v-else class="pm-form" @submit.prevent="submit">
+          <div v-if="mode === 'create' || mode === 'edit'" class="pm-field-pair">
+            <label>Name
+              <input v-model.trim="form.name" maxlength="120" autocomplete="off" required />
+            </label>
+            <label>Email
+              <input v-model.trim="form.email" type="email" maxlength="254" autocomplete="off" required />
+            </label>
+          </div>
+
+          <div v-if="mode === 'create'" class="pm-field-pair">
+            <label>Username
+              <input v-model.trim="form.username" maxlength="64" autocapitalize="none"
+                :spellcheck="false" autocomplete="off" required />
+            </label>
+            <label>Password
+              <input v-model="form.password" type="password" autocomplete="new-password" required />
+            </label>
+          </div>
+
+          <label v-if="mode === 'create' || mode === 'role'" class="pm-role-field">Role
+            <select v-model="form.role">
+              <option>CUSTOMER</option><option>MANAGER</option><option>ADMIN</option>
+            </select>
+          </label>
+          <label v-if="mode === 'status'" class="pm-check">
+            <input v-model="form.active" type="checkbox" /> Active
+          </label>
+
+          <RequestError :error="error" />
+          <div class="pm-actions">
+            <button :disabled="busy">{{ busy ? 'Saving…' : mode === 'create' ? 'Create user' : 'Save changes' }}</button>
+          </div>
+          <p v-if="notice" role="status" class="pm-success">{{ notice }}</p>
+        </form>
+      </section>
+
+      <ApiTable v-else-if="selected" :key="historyKey" title="Activity history"
+        :path="'/users/' + selected + '/history'" />
+      <section v-else class="panel">
+        <h2>Activity history</h2>
+        <p class="pm-empty">Select a user to see their activity.</p>
+      </section>
+    </div>
+  </div>
+</template>

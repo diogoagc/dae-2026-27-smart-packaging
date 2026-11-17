@@ -12,9 +12,35 @@ async function update() {
   } catch (e) { error.value = e }
 }
 </script>
-<template><section class="panel"><h1>{{ auth.user?.name }}</h1><p>{{ auth.user?.email }}</p>
-<form @submit.prevent="update"><h2>Change password</h2>
-<label>Current password<input v-model="currentPassword" type="password" autocomplete="current-password" required /></label>
-<label>New password<input v-model="newPassword" type="password" autocomplete="new-password" required /></label>
-<button>Change password and sign out</button><RequestError :error="error" />
-</form></section></template>
+<template>
+  <div class="pm-settings">
+    <h1>Account</h1>
+    <div class="pm-account-grid">
+      <section class="panel pm-profile">
+        <span class="pm-avatar pm-avatar-large" aria-hidden="true">
+          {{ auth.user?.name?.charAt(0)?.toUpperCase() }}
+        </span>
+        <h2>{{ auth.user?.name }}</h2>
+        <p>{{ auth.user?.email }}</p>
+        <dl class="pm-profile-data">
+          <div><dt>Username</dt><dd>{{ auth.user?.username }}</dd></div>
+          <div><dt>Role</dt><dd>{{ auth.user?.role }}</dd></div>
+        </dl>
+      </section>
+
+      <section class="panel">
+        <h2>Change password</h2>
+        <form class="pm-form" @submit.prevent="update">
+          <label>Current password
+            <input v-model="currentPassword" type="password" autocomplete="current-password" required />
+          </label>
+          <label>New password
+            <input v-model="newPassword" type="password" autocomplete="new-password" required />
+          </label>
+          <RequestError :error="error" />
+          <div class="pm-actions"><button>Change password and sign out</button></div>
+        </form>
+      </section>
+    </div>
+  </div>
+</template>
