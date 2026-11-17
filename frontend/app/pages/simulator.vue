@@ -5,11 +5,11 @@
       <p>Submit sensor messages to the real backend. No device, external API or map service is needed.</p>
     </div>
   </div>
-  <div v-if="profile.role === 'CUSTOMER'" class="notice">
-    Sensor simulation is available from the Manager and Logistics demonstration profiles.
+  <div v-if="auth.user.role === 'CUSTOMER'" class="notice">
+    Sensor simulation is available from the Manager and Admin accounts.
   </div>
   <template v-else>
-    <RequestError :error="activeError || inactiveError" />
+    <RequestError :error="listError" />
     <div class="grid-two">
       <section class="panel">
         <div class="panel-header">
@@ -17,20 +17,21 @@
           <button class="secondary small" :disabled="busy" @click="refreshSensors">Refresh sensors</button>
         </div>
         <form @submit.prevent="send">
+          <label>Sensor service token<input v-model="serviceToken" type="password" required /></label>
           <label>
             Registered sensor
             <select v-model="selectedId" required :disabled="running">
               <option value="" disabled>Select a sensor</option>
               <option v-for="sensor in sensors" :key="sensor.id" :value="sensor.id">
-                {{ sensor.id }}
+                {{ sensor.identifier }}
                 -
                 {{ sensor.type }}
-                {{ sensor.active ? '' : ' (inactive)' }}
+                {{ sensor.status === 'ACTIVE' ? '' : ' (inactive)' }}
               </option>
             </select>
           </label>
           <template v-if="selected">
-            <p class="help spaced">Order #{{ selected.orderId }}, volume {{ selected.packageNumber }} &middot; {{ selected.productCode || 'Volume packaging' }} &middot; <StatusBadge :status="selected.active ? 'ACTIVE' : 'INACTIVE'" /></p>
+            <p class="help spaced">Order #{{ selected.orderId }}, volume {{ selected.packageId }} &middot; <StatusBadge :status="selected.status" /></p>
             <div v-if="selected.type === 'GPS'" class="form-grid two spaced">
               <label>
                 Latitude
@@ -43,12 +44,11 @@
             </div>
             <label v-else class="spaced">
               {{ valueLabel }}
-              <input v-model.number="numericValue" type="number" step="any" :min="selected.type === 'ATMOSPHERIC_PRESSURE' ? 0.000001 : selected.type === 'ACCELERATION' ? 0 : undefined" required />
+              <input v-model.number="numericValue" type="number" step="any" :min="selected.type === 'PRESSURE' ? 0.000001 : selected.type === 'ACCELERATION' ? 0 : undefined" required />
             </label>
             <p v-if="selected.type === 'ACCELERATION'" class="help spaced">This simulated sensor's compile-time threshold is {{ accelerationThreshold }} g. A message is sent only above it. There is no periodic acceleration mode.</p>
-            <div v-if="!selected.active" class="notice spaced">
-              This sensor is inactive. A valid message should return HTTP 200 with
-              <code>accepted: false</code>
+            <div v-if="selected.status === 'INACTIVE'" class="notice spaced">
+              This sensor is inactive. A valid message should return HTTP 204 with an empty body
               and must not change its history.
             </div>
             <div class="actions spaced">
@@ -78,7 +78,7 @@
         <details v-if="selected" class="spaced">
           <summary>Outgoing JSON</summary>
           <pre>{{ JSON.stringify(payload, null, 2) }}</pre>
-          <p class="help">Authenticated as the seeded SENSOR account. The payload deliberately has no timestamp, type, unit or order ID.</p>
+          <p class="help">Authenticated using the sensor service token. The payload deliberately has no timestamp, type, unit or order ID.</p>
         </details>
       </section>
       <section class="panel">
@@ -91,7 +91,7 @@
           <div class="actions">
             <strong>HTTP {{ event.status }}</strong>
             <span class="small-text muted">{{ event.at }}</span>
-            <StatusBadge v-if="event.data.accepted === false" status="INACTIVE" />
+            <StatusBadge v-if="event.status === 204" status="INACTIVE" />
           </div>
           <pre>{{ JSON.stringify(event.data, null, 2) }}</pre>
         </div>
@@ -101,31 +101,29 @@
 </template>
 <script setup>
 
+import { useAuthStore } from '~/stores/auth-store'
+const auth = useAuthStore();
+const serviceToken = ref('');
 const config = useRuntimeConfig();
 const api = config.public.apiBase;
-const profile = useState('profile');
-const headers = computed(() => ({ Authorization: 'Basic ' + btoa(`${profile.value.username}:demo123`) }));
-
 const route = useRoute();
-const { data: active, error: activeError, refresh: refreshActive } = await useFetch(`${api}/sensors`, { headers, query: { active: true }, key: `sim-active-${profile.value.username}` });
-const { data: inactive, error: inactiveError, refresh: refreshInactive } = await useFetch(`${api}/sensors`, { headers, query: { active: false }, key: `sim-inactive-${profile.value.username}` });
-const sensors = computed(() => [...(active.value || []), ...(inactive.value || [])].sort((a, b) => a.id.localeCompare(b.id)));
-const selectedId = ref(String(route.query.sensorId || ''));
-const selected = computed(() => sensors.value.find(sensor => sensor.id === selectedId.value));
+const { data: sensors, error: listError, refresh: refreshSensors } = await useAsyncData('simulation-' + auth.user.id, () => auth.request('/sensors'), { default: () => [] });
+const selectedId = ref(Number(route.query.sensorId) || '');
+const selected = computed(() => sensors.value?.find(sensor => sensor.id === selectedId.value));
 const numericValue = ref(-18); const latitude = ref(39.744); const longitude = ref(-8.807);
 const accelerationThreshold = 2.5; // Compile-time simulator setting, not the brief's example of 5g.
 const intervalSeconds = ref(5); const running = ref(false); const busy = ref(false);
 const requestError = ref(null); const message = ref(''); const events = ref([]); let timer;
-const valueLabel = computed(() => ({ TEMPERATURE: 'Temperature (degrees Celsius)', ATMOSPHERIC_PRESSURE: 'Atmospheric pressure (hPa)', ACCELERATION: 'Acceleration (g)' }[selected.value?.type] || 'Value'));
-const payload = computed(() => ({ sensorId: selectedId.value, value: selected.value?.type === 'GPS' ? { latitude: Number(latitude.value), longitude: Number(longitude.value) } : Number(numericValue.value) }));
+const valueLabel = computed(() => ({ TEMPERATURE: 'Temperature (degrees Celsius)', PRESSURE: 'Atmospheric pressure (hPa)', ACCELERATION: 'Acceleration (g)' }[selected.value?.type] || 'Value'));
+const payload = computed(() => ({ identifier: selected.value?.identifier, value: selected.value?.type === 'GPS' ? { latitude: Number(latitude.value), longitude: Number(longitude.value) } : Number(numericValue.value) }));
 watch(selected, sensor => {
   if (!sensor) return;
-  numericValue.value = ({ TEMPERATURE: -18, ATMOSPHERIC_PRESSURE: 1013.2, ACCELERATION: 5 })[sensor.type] ?? 0;
+  numericValue.value = ({ TEMPERATURE: -18, PRESSURE: 1013.2, ACCELERATION: 5 })[sensor.type] ?? 0;
 }, { immediate: true });
-async function refreshSensors() { await Promise.all([refreshActive(), refreshInactive()]); }
+
 function stop() { running.value = false; clearTimeout(timer); }
 async function send() {
-  if (busy.value || !selected.value || profile.value.role === 'CUSTOMER') return;
+  if (busy.value || !selected.value || auth.user.role === 'CUSTOMER') return;
   requestError.value = null; message.value = '';
   if (selected.value.type === 'ACCELERATION' && Number(numericValue.value) <= accelerationThreshold) {
     message.value = `No message sent: ${numericValue.value} g does not exceed this sensor's ${accelerationThreshold} g threshold.`; return;
@@ -134,10 +132,10 @@ async function send() {
   if (typeof value === 'number' && !Number.isFinite(value)) { message.value = 'Enter a finite numeric value.'; stop(); return; }
   busy.value = true;
   try {
-    const response = await $fetch.raw(`${api}/readings`, { method: 'POST', headers: { Authorization: 'Basic ' + btoa('sensor:demo123') }, body: payload.value });
+    const response = await $fetch.raw(`${api}/sensors/${selectedId.value}/readings`, { method: 'POST', headers: { Authorization: 'Bearer ' + serviceToken.value }, body: payload.value });
     events.value.unshift({ at: new Date().toLocaleTimeString(), status: response.status, data: response._data });
     events.value = events.value.slice(0, 20);
-    if (response._data.accepted === false) { stop(); message.value = 'Ignored as expected: no reading or impact was stored.'; }
+    if (response.status === 204) { stop(); message.value = 'Ignored as expected: no reading or impact was stored.'; }
     else message.value = 'Reading accepted. Open Latest readings or History to verify it.';
   } catch (error) {
     requestError.value = error; stop();
@@ -146,6 +144,7 @@ async function send() {
 }
 async function tick() { if (!running.value) return; await send(); if (running.value) timer = setTimeout(tick, Number(intervalSeconds.value) * 1000); }
 function start() {
+  if (!serviceToken.value) { message.value = 'Enter the sensor service token.'; return; }
   if (!selected.value || selected.value.type === 'ACCELERATION' || !Number.isFinite(Number(intervalSeconds.value)) || intervalSeconds.value < 2 || intervalSeconds.value > 3600) { message.value = 'Choose a periodic sensor and an interval between 2 and 3600 seconds.'; return; }
   running.value = true; tick();
 }
