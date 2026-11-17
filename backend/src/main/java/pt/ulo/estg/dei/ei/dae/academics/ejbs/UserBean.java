@@ -18,7 +18,8 @@ public class UserBean {
     private EntityManager entityManager;
 
     public User find(String username) {
-        return entityManager.find(User.class, username);
+        return entityManager.createQuery("select u from User u where u.username=:name", User.class)
+                .setParameter("name", username).getResultStream().findFirst().orElse(null);
     }
 
     public void create(String username, String password, String name, UserRole role, Long customerId) {
@@ -29,7 +30,7 @@ public class UserBean {
 
     public User authenticate(String username, String password) {
         var user = find(username);
-        return user != null && verifyPassword(password, user.getPasswordHash()) ? user : null;
+        return user != null && user.isActive() && verifyPassword(password, user.getPasswordHash()) ? user : null;
     }
 
     public static String hashPassword(String password) {

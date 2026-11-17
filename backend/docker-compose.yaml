@@ -30,6 +30,8 @@ services:
       POSTGRES_PORT: 5432
       DATASOURCE_NAME: ${DATASOURCE_NAME:-AcademicsDS}
       DATASOURCE_JNDI: ${DATASOURCE_JNDI:-java:/AcademicsDS}
+      LOGISTICS_TOKEN: ${LOGISTICS_TOKEN:-local-logistics-demo}
+      SENSOR_TOKEN: ${SENSOR_TOKEN:-local-sensor-demo}
       FRONTEND_ORIGINS: ${FRONTEND_ORIGINS:-http://localhost:3000,http://127.0.0.1:3000}
     depends_on:
       dbserver:

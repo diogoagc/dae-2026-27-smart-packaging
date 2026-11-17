@@ -39,7 +39,7 @@ public class CorsFilter implements ContainerRequestFilter, ContainerResponseFilt
         if (origin != null && ALLOWED_ORIGINS.contains(origin)) {
             response.getHeaders().putSingle("Access-Control-Allow-Origin", origin);
             response.getHeaders().putSingle("Access-Control-Allow-Credentials", "true");
-            response.getHeaders().putSingle("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS");
+            response.getHeaders().putSingle("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, OPTIONS");
             response.getHeaders().putSingle("Access-Control-Allow-Headers", "Content-Type, Authorization");
             response.getHeaders().putSingle("Access-Control-Expose-Headers", "Location");
             response.getHeaders().putSingle("Access-Control-Max-Age", "3600");

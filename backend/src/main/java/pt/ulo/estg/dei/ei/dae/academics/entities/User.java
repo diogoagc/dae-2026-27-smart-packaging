@@ -8,8 +8,14 @@ import jakarta.validation.constraints.NotNull;
 @Table(name = "users")
 public class User {
     @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long id;
+    @Version private long version;
+    private long tokenVersion;
+    private boolean active = true;
+    private String email;
     @NotBlank
-    @Column(length = 64)
+    @Column(length = 64, unique = true)
     private String username;
     @NotBlank
     private String passwordHash;
@@ -70,4 +76,12 @@ public class User {
     public void setCustomerId(Long customerId) {
         this.customerId = customerId;
     }
+
+    public Long getId() { return id; }
+    public boolean isActive() { return active; }
+    public void setActive(boolean active) { this.active = active; }
+    public long getTokenVersion() { return tokenVersion; }
+    public void revokeTokens() { tokenVersion++; }
+    public String getEmail() { return email; }
+    public void setEmail(String email) { this.email = email; }
 }
