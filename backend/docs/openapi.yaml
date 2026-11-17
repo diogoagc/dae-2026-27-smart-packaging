@@ -1,1358 +1,1861 @@
 openapi: 3.2.1
 info:
-  title: Plataforma de Monitorização de Embalagens Inteligentes
-  version: 1.0.0
-  summary: DAE 2026/2027 - proposed REST contract for the intermediate submission.
-  description: This contract is based on DAE-2026-27-1S-ENUNCIADO_PROJETO.pdf. The backend is the Jakarta
-    EE Monitoring Application; a separate frontend simulates Logistics, Operational Management, Customer
-    Support and sensors. No real external service is needed. The brief defines the behaviours, not exact
-    routes, JSON fields, HTTP status codes, authentication, units other than the illustrated Celsius/g
-    values, or the final order-closing rule. Those details are explicit design choices in this proposal,
-    listed in x-design-decisions. The 14 operations EP01-EP14 correspond to the endpoint examples in the
-    accompanying Word file. All request/response payloads use JSON. The /api prefix is relative to the
-    deployed Java application; the illustrative development server retains the academics context from
-    the supplied skeleton. Production or non-loopback use requires HTTPS for the proposed HTTP Basic credentials.
+  title: Smart Packaging Monitor
+  version: 2.0.0
+  description: Root DAE API specification, EP01–EP43. Offset-free timestamps use UTC.
 servers:
-- url: '{applicationBase}/api'
-  description: Illustrative development URL; replace the base when the WAR context or host changes.
-  variables:
-    applicationBase:
-      default: http://localhost:8080/academics
-      description: Application origin and deployment context, without a trailing slash. HTTPS is required
-        outside a loopback-only development environment.
-security:
-- basicAuth: []
-tags:
-- name: Orders
-  description: Logistics registration, order consultation and complete-order delivery.
-- name: Packages
-  description: Shipping volumes (volumes in the brief), products, packaging and partial delivery.
-- name: Sensors
-  description: Registered sensor state and associations.
-- name: Readings
-  description: Telemetry reception, history and latest active-sensor values.
-- name: Impacts
-  description: Read-only acceleration events and their affected entities.
+- url: http://localhost:8080/academics/api
 paths:
+  /auth/login:
+    post:
+      operationId: EP01
+      summary: Login
+      security: []
+      x-roles: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountViews.Login'
+  /auth/me:
+    get:
+      operationId: EP02
+      summary: Obter perfil do utilizador
+      security:
+      - UserJWT: []
+      x-roles:
+      - ADMIN
+      - CUSTOMER
+      - MANAGER
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountViews.Profile'
+  /auth/password:
+    put:
+      operationId: EP03
+      summary: Alterar password
+      security:
+      - UserJWT: []
+      x-roles:
+      - ADMIN
+      - CUSTOMER
+      - MANAGER
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountViews.Message'
+  /auth/logout:
+    post:
+      operationId: EP04
+      summary: Logout
+      security:
+      - UserJWT: []
+      x-roles:
+      - ADMIN
+      - CUSTOMER
+      - MANAGER
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountViews.Message'
   /orders:
-    post:
-      tags:
-      - Orders
-      summary: EP01. Register an order and its first monitored volumes
-      description: Called by the Logistics simulator when the first monitored volume is ready for dispatch.
-        Persist the order, customer data, volumes, products and sensor associations atomically. All received
-        volumes start IN_TRANSIT and their sensors active. The order ID is supplied by Logistics. Package
-        numbers must be unique within this order; sensor IDs must be globally unique in this project.
-        Duplicate order IDs or previously registered sensors return 409. When two warehouses race to create
-        the same order, the losing request can use EP02 after the existing order is confirmed. Only data
-        relevant to monitoring is accepted.
-      operationId: createOrder
-      x-endpoint-id: EP01
+    get:
+      operationId: EP05
+      summary: Listar encomendas
+      security:
+      - UserJWT: []
       x-roles:
-      - LOGISTICS
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/OrderCreate'
-            examples:
-              firstMonitoredVolume:
-                value:
-                  id: 23456
-                  customer:
-                    id: 10001
-                    name: Maria Silva
-                  packages:
-                  - number: 1
-                    warehouseId: 1
-                    packagingType: ISOTHERMAL_BOX
-                    products:
-                    - code: XPTO
-                      name: Gelados de morango XPTO
-                      type: FOOD
-                      quantity: 24
-                    sensors:
-                    - id: TEMP-001
-                      type: TEMPERATURE
-                      productCode: null
+      - ADMIN
+      - MANAGER
       responses:
-        '201':
-          description: Resource created.
+        '200':
+          description: OK
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Order'
-              examples:
-                created:
-                  value:
-                    id: 23456
-                    customer:
-                      id: 10001
-                      name: Maria Silva
-                    status: IN_TRANSIT
-                    packageNumbers:
-                    - 1
-          headers:
-            Location:
-              description: URI of the created resource, relative to the application context.
-              schema:
-                type: string
-                format: uri-reference
-              example: /api/orders/23456
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '415':
-          $ref: '#/components/responses/UnsupportedMediaType'
-        '500':
-          $ref: '#/components/responses/InternalError'
+                type: array
+                items:
+                  $ref: '#/components/schemas/OrderViews.Summary'
+  /orders/{id}:
     get:
-      tags:
-      - Orders
-      summary: EP03. List monitored orders
-      description: Return an array ordered by ascending external order ID. By default, show IN_TRANSIT
-        orders. status=DELIVERED allows read-only verification of previously monitored orders; delivery
-        does not delete stored information. An empty result is []. No pagination is introduced for this
-        academic test dataset. MANAGER and LOGISTICS can inspect all orders. CUSTOMER is restricted by
-        the server to orders whose customer.id matches the authenticated account; caller-supplied IDs
-        never grant access. A request for another customer's resource returns 404.
-      operationId: listOrders
-      x-endpoint-id: EP03
+      operationId: EP06
+      summary: Obter detalhes de uma encomenda
+      security:
+      - UserJWT: []
       x-roles:
-      - LOGISTICS
-      - MANAGER
+      - ADMIN
       - CUSTOMER
+      - MANAGER
       parameters:
-      - name: status
-        in: query
-        required: false
+      - name: id
+        in: path
+        required: true
         schema:
-          $ref: '#/components/schemas/DeliveryStatus'
-          default: IN_TRANSIT
-        description: Omit to query current IN_TRANSIT orders; DELIVERED selects historical orders.
+          type: integer
+          minimum: 1
       responses:
         '200':
-          description: Successful response.
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderViews.Detail'
+  /orders/mine:
+    get:
+      operationId: EP07
+      summary: Listar encomendas do cliente autenticado
+      security:
+      - UserJWT: []
+      x-roles:
+      - CUSTOMER
+      responses:
+        '200':
+          description: OK
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/Order'
-              examples:
-                orders:
-                  value:
-                  - id: 23456
-                    customer:
-                      id: 10001
-                      name: Maria Silva
-                    status: IN_TRANSIT
-                    packageNumbers:
-                    - 1
-                    - 2
-                    - 3
-                empty:
-                  value: []
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /orders/{orderId}/packages:
-    post:
-      tags:
-      - Packages
-      summary: EP02. Add a monitored volume to an existing order
-      description: Called by Logistics for an additional volume, including one prepared in another warehouse.
-        Register its products and sensor associations atomically; the sensors become active. The order
-        must be IN_TRANSIT. Validate the package number within the order and all sensor IDs before inserting
-        anything. A delivered order, duplicate package number or already registered sensor returns 409.
-        The same order can receive several additional volumes through successive calls. The pressure-equipped
-        third-volume example is an illustrative test extension, not an additional requirement.
-      operationId: addPackage
-      x-endpoint-id: EP02
+                  $ref: '#/components/schemas/OrderViews.Mine'
+  /orders/{id}/status:
+    get:
+      operationId: EP08
+      summary: Consultar estado da encomenda
+      security:
+      - UserJWT: []
       x-roles:
-      - LOGISTICS
+      - ADMIN
+      - CUSTOMER
+      - MANAGER
       parameters:
-      - $ref: '#/components/parameters/OrderId'
-      requestBody:
+      - name: id
+        in: path
         required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/PackageCreate'
-            examples:
-              television:
-                value:
-                  number: 2
-                  warehouseId: 2
-                  packagingType: PRODUCT_PACKAGING
-                  products:
-                  - code: ABC
-                    name: Televisor ABC
-                    type: ELECTRONICS
-                    quantity: 1
-                  sensors:
-                  - id: GPS-002
-                    type: GPS
-                    productCode: ABC
-                  - id: ACC-002
-                    type: ACCELERATION
-                    productCode: ABC
-              thirdVolumeWithPressure:
-                value:
-                  number: 3
-                  warehouseId: 2
-                  packagingType: PRODUCT_PACKAGING
-                  products:
-                  - code: BCE
-                    name: Televisor BCE
-                    type: ELECTRONICS
-                    quantity: 1
-                  sensors:
-                  - id: GPS-003
-                    type: GPS
-                    productCode: BCE
-                  - id: ACC-003
-                    type: ACCELERATION
-                    productCode: BCE
-                  - id: PRESS-003
-                    type: ATMOSPHERIC_PRESSURE
-                    productCode: BCE
+        schema:
+          type: integer
+          minimum: 1
       responses:
-        '201':
-          description: Resource created.
+        '200':
+          description: OK
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PackageSummary'
-              examples:
-                television:
-                  value:
-                    orderId: 23456
-                    number: 2
-                    packagingType: PRODUCT_PACKAGING
-                    status: IN_TRANSIT
-                    sensorIds:
-                    - GPS-002
-                    - ACC-002
-                thirdVolumeWithPressure:
-                  value:
-                    orderId: 23456
-                    number: 3
-                    packagingType: PRODUCT_PACKAGING
-                    status: IN_TRANSIT
-                    sensorIds:
-                    - GPS-003
-                    - ACC-003
-                    - PRESS-003
-          headers:
-            Location:
-              description: URI of the created resource, relative to the application context.
-              schema:
-                type: string
-                format: uri-reference
-              example: /api/orders/23456/packages/2
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '409':
-          $ref: '#/components/responses/Conflict'
-        '415':
-          $ref: '#/components/responses/UnsupportedMediaType'
-        '500':
-          $ref: '#/components/responses/InternalError'
+                $ref: '#/components/schemas/OrderViews.Status'
+  /orders/{id}/history:
     get:
-      tags:
-      - Packages
-      summary: EP05. List the monitored volumes of an order
-      description: Return the registered monitored volumes of this order, sorted by ascending volume number.
-        Include delivered volumes so that partial deliveries can be displayed; their sensors are inactive.
-        Additional volumes may still be announced while the order remains IN_TRANSIT. MANAGER and LOGISTICS
-        can inspect all orders. CUSTOMER is restricted by the server to orders whose customer.id matches
-        the authenticated account; caller-supplied IDs never grant access. A request for another customer's
-        resource returns 404.
-      operationId: listPackages
-      x-endpoint-id: EP05
+      operationId: EP09
+      summary: Consultar histórico da encomenda
+      security:
+      - UserJWT: []
       x-roles:
-      - LOGISTICS
-      - MANAGER
+      - ADMIN
       - CUSTOMER
+      - MANAGER
       parameters:
-      - $ref: '#/components/parameters/OrderId'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
       responses:
         '200':
-          description: Successful response.
+          description: OK
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/PackageSummary'
-              examples:
-                volumes:
-                  value:
-                  - orderId: 23456
-                    number: 1
-                    packagingType: ISOTHERMAL_BOX
-                    status: IN_TRANSIT
-                    sensorIds:
-                    - TEMP-001
-                  - orderId: 23456
-                    number: 2
-                    packagingType: PRODUCT_PACKAGING
-                    status: IN_TRANSIT
-                    sensorIds:
-                    - GPS-002
-                    - ACC-002
-                  - orderId: 23456
-                    number: 3
-                    packagingType: PRODUCT_PACKAGING
-                    status: IN_TRANSIT
-                    sensorIds:
-                    - GPS-003
-                    - ACC-003
-                    - PRESS-003
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /orders/{orderId}:
+                  $ref: '#/components/schemas/OrderViews.History'
+  /orders/{id}/packages:
     get:
-      tags:
-      - Orders
-      summary: EP04. Get an order
-      description: Return essential order information, customer identification and the numbers of all
-        registered monitored volumes. Each volume is addressed by this order ID and its own number. MANAGER
-        and LOGISTICS can inspect all orders. CUSTOMER is restricted by the server to orders whose customer.id
-        matches the authenticated account; caller-supplied IDs never grant access. A request for another
-        customer's resource returns 404.
-      operationId: getOrder
-      x-endpoint-id: EP04
+      operationId: EP10
+      summary: Listar volumes de uma encomenda
+      security:
+      - UserJWT: []
       x-roles:
-      - LOGISTICS
-      - MANAGER
+      - ADMIN
       - CUSTOMER
+      - MANAGER
       parameters:
-      - $ref: '#/components/parameters/OrderId'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
       responses:
         '200':
-          description: Successful response.
+          description: OK
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Order'
-              examples:
-                order:
-                  value:
-                    id: 23456
-                    customer:
-                      id: 10001
-                      name: Maria Silva
-                    status: IN_TRANSIT
-                    packageNumbers:
-                    - 1
-                    - 2
-                    - 3
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /orders/{orderId}/packages/{packageNumber}:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PackageViews.Summary'
+  /packages/{id}:
     get:
-      tags:
-      - Packages
-      summary: EP06. Get the products and sensors of a volume
-      description: Return volume details, including the warehouse, type of packaging, products and sensor
-        associations. A productCode on a sensor identifies the product whose original packaging carries
-        that sensor; null applies to the volume packaging. Both the order ID and the volume number must
-        match. MANAGER and LOGISTICS can inspect all orders. CUSTOMER is restricted by the server to orders
-        whose customer.id matches the authenticated account; caller-supplied IDs never grant access. A
-        request for another customer's resource returns 404.
-      operationId: getPackage
-      x-endpoint-id: EP06
+      operationId: EP11
+      summary: Obter detalhes de um volume
+      security:
+      - UserJWT: []
       x-roles:
-      - LOGISTICS
-      - MANAGER
+      - ADMIN
       - CUSTOMER
+      - MANAGER
       parameters:
-      - $ref: '#/components/parameters/OrderId'
-      - $ref: '#/components/parameters/PackageNumber'
-      responses:
-        '200':
-          description: Successful response.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Package'
-              examples:
-                volume:
-                  value:
-                    orderId: 23456
-                    number: 2
-                    warehouseId: 2
-                    packagingType: PRODUCT_PACKAGING
-                    status: IN_TRANSIT
-                    products:
-                    - code: ABC
-                      name: Televisor ABC
-                      type: ELECTRONICS
-                      quantity: 1
-                    sensors:
-                    - id: GPS-002
-                      type: GPS
-                      active: true
-                      productCode: ABC
-                    - id: ACC-002
-                      type: ACCELERATION
-                      active: true
-                      productCode: ABC
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /orders/{orderId}/status:
-    put:
-      tags:
-      - Orders
-      summary: EP07. Mark the complete order as delivered
-      description: The Logistics simulator explicitly confirms that the complete order has been delivered
-        to the customer. Atomically set the order and all its registered volumes to DELIVERED and deactivate
-        every associated sensor. Future messages from these sensors are ignored (EP11); no further volumes
-        can be added. Repeating DELIVERED succeeds without further side effects. No other status value
-        or reopening is supported. Serialize this transaction with sensor registration and reading acceptance
-        so no reading is stored after delivery has taken effect.
-      operationId: deliverOrder
-      x-endpoint-id: EP07
-      x-roles:
-      - LOGISTICS
-      parameters:
-      - $ref: '#/components/parameters/OrderId'
-      requestBody:
+      - name: id
+        in: path
         required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/DeliveryUpdate'
-            examples:
-              delivery:
-                value:
-                  status: DELIVERED
+        schema:
+          type: integer
+          minimum: 1
       responses:
         '200':
-          description: Successful response.
+          description: OK
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Order'
-              examples:
-                delivered:
-                  value:
-                    id: 23456
-                    customer:
-                      id: 10001
-                      name: Maria Silva
-                    status: DELIVERED
-                    packageNumbers:
-                    - 1
-                    - 2
-                    - 3
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '415':
-          $ref: '#/components/responses/UnsupportedMediaType'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /orders/{orderId}/packages/{packageNumber}/status:
-    put:
-      tags:
-      - Packages
-      summary: EP08. Mark a single volume as delivered
-      description: 'Atomically mark just this volume DELIVERED and deactivate all its sensors. Other volumes
-        and their sensors are unaffected. Repeating the notification is idempotent, including after the
-        whole order has been delivered. Proposed lifecycle decision: do not automatically close the order
-        when all currently known volumes are delivered, because other warehouses may still announce additional
-        volumes. Complete order delivery is communicated separately through EP07. Serialize delivery with
-        reading acceptance to ensure that subsequent readings are ignored.'
-      operationId: deliverPackage
-      x-endpoint-id: EP08
+                $ref: '#/components/schemas/PackageViews.Detail'
+  /packages/{id}/status:
+    get:
+      operationId: EP12
+      summary: Consultar estado de um volume
+      security:
+      - UserJWT: []
       x-roles:
-      - LOGISTICS
+      - ADMIN
+      - CUSTOMER
+      - MANAGER
       parameters:
-      - $ref: '#/components/parameters/OrderId'
-      - $ref: '#/components/parameters/PackageNumber'
-      requestBody:
+      - name: id
+        in: path
         required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/DeliveryUpdate'
-            examples:
-              delivery:
-                value:
-                  status: DELIVERED
+        schema:
+          type: integer
+          minimum: 1
       responses:
         '200':
-          description: Successful response.
+          description: OK
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/PackageSummary'
-              examples:
-                delivered:
-                  value:
-                    orderId: 23456
-                    number: 2
-                    packagingType: PRODUCT_PACKAGING
-                    status: DELIVERED
-                    sensorIds:
-                    - GPS-002
-                    - ACC-002
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '415':
-          $ref: '#/components/responses/UnsupportedMediaType'
-        '500':
-          $ref: '#/components/responses/InternalError'
+                $ref: '#/components/schemas/PackageViews.Status'
+  /packages/{id}/history:
+    get:
+      operationId: EP13
+      summary: Consultar histórico de um volume
+      security:
+      - UserJWT: []
+      x-roles:
+      - ADMIN
+      - CUSTOMER
+      - MANAGER
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OrderViews.History'
+  /orders/{id}/products:
+    get:
+      operationId: EP14
+      summary: Listar produtos de uma encomenda
+      security:
+      - UserJWT: []
+      x-roles:
+      - ADMIN
+      - CUSTOMER
+      - MANAGER
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/PackageViews.OrderProduct'
+  /products/{id}:
+    get:
+      operationId: EP15
+      summary: Obter detalhes de um produto
+      security:
+      - UserJWT: []
+      x-roles:
+      - ADMIN
+      - CUSTOMER
+      - MANAGER
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackageViews.Product'
   /sensors:
     get:
-      tags:
-      - Sensors
-      summary: EP09. List registered sensors
-      description: Return sensors ordered by sensor ID. By default, only active sensors are returned.
-        active=false selects inactive sensors. Optional type, orderId and packageNumber filters are combined;
-        packageNumber requires orderId. Filters never bypass customer scoping. An empty selection returns
-        []. MANAGER and LOGISTICS can inspect all orders. CUSTOMER is restricted by the server to orders
-        whose customer.id matches the authenticated account; caller-supplied IDs never grant access. A
-        request for another customer's resource returns 404.
-      operationId: listSensors
-      x-endpoint-id: EP09
+      operationId: EP16
+      summary: Listar sensores
+      security:
+      - UserJWT: []
       x-roles:
-      - LOGISTICS
+      - ADMIN
       - MANAGER
-      - CUSTOMER
-      parameters:
-      - $ref: '#/components/parameters/TypeFilter'
-      - name: active
-        in: query
-        required: false
-        schema:
-          type: boolean
-          default: true
-        description: true selects active sensors; false selects inactive sensors.
-      - $ref: '#/components/parameters/OrderFilter'
-      - $ref: '#/components/parameters/PackageFilter'
       responses:
         '200':
-          description: Successful response.
+          description: OK
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/Sensor'
-              examples:
-                activeTemperatureSensors:
-                  value:
-                  - id: TEMP-001
-                    type: TEMPERATURE
-                    active: true
-                    orderId: 23456
-                    packageNumber: 1
-                    productCode: null
-                empty:
-                  value: []
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /sensors/{sensorId}:
+                  $ref: '#/components/schemas/SensorViews.Summary'
+  /sensors/{id}:
     get:
-      tags:
-      - Sensors
-      summary: EP10. Get a sensor and its associations
-      description: Return the sensor type, monitoring state and the volume/order/product association.
-        An inactive sensor remains queryable for verification, but cannot create new readings. MANAGER
-        and LOGISTICS can inspect all orders. CUSTOMER is restricted by the server to orders whose customer.id
-        matches the authenticated account; caller-supplied IDs never grant access. A request for another
-        customer's resource returns 404.
-      operationId: getSensor
-      x-endpoint-id: EP10
+      operationId: EP17
+      summary: Obter detalhes de um sensor
+      security:
+      - UserJWT: []
       x-roles:
-      - LOGISTICS
-      - MANAGER
+      - ADMIN
       - CUSTOMER
+      - MANAGER
       parameters:
-      - $ref: '#/components/parameters/SensorId'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
       responses:
         '200':
-          description: Successful response.
+          description: OK
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Sensor'
-              examples:
-                sensor:
-                  value:
-                    id: GPS-002
-                    type: GPS
-                    active: true
-                    orderId: 23456
-                    packageNumber: 2
-                    productCode: ABC
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /readings:
+                $ref: '#/components/schemas/SensorViews.Detail'
+  /packages/{id}/sensors:
+    get:
+      operationId: EP18
+      summary: Listar sensores de um volume
+      security:
+      - UserJWT: []
+      x-roles:
+      - ADMIN
+      - CUSTOMER
+      - MANAGER
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SensorViews.Brief'
+  /sensors/active:
+    get:
+      operationId: EP19
+      summary: Consultar estado de atividade dos sensores
+      security:
+      - UserJWT: []
+      x-roles:
+      - ADMIN
+      - MANAGER
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SensorViews.Brief'
+  /sensors/{id}/latest-reading:
+    get:
+      operationId: EP20
+      summary: Consultar última leitura de um sensor
+      security:
+      - UserJWT: []
+      x-roles:
+      - ADMIN
+      - CUSTOMER
+      - MANAGER
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SensorViews.Latest'
+  /sensors/{id}/readings:
     post:
-      tags:
-      - Readings
-      summary: EP11. Receive a sensor message
-      description: The sensor simulator submits exactly one message containing sensorId and value. Identify
-        the registered sensor and derive its type, unit, order, volume and optional product from server
-        data. For an active sensor, validate the value shape/type, assign the server UTC receipt timestamp
-        and persist the reading atomically (201). Temperature, pressure and GPS are sent periodically
-        by the simulator; acceleration is sent only when the sensor's compile-time/factory threshold is
-        exceeded. Every accepted acceleration message is available as an impact through EP14. The example
-        value of 5g is not a universal threshold. For a syntactically valid message from a known inactive
-        sensor, return 200 with accepted=false and persist nothing; do not update its latest value and
-        do not reactivate it. This includes sensors deactivated by volume or order delivery. An unknown
-        sensor returns 404 and is not auto-created. A numeric/GPS payload incompatible with an active
-        sensor returns 400. Delivery and acceptance must be serialized so that a message processed after
-        delivery cannot be saved.
-      operationId: receiveReading
-      x-endpoint-id: EP11
+      operationId: EP21
+      summary: Receber leitura de um sensor
+      security:
+      - SensorToken: []
       x-roles:
       - SENSOR
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
       requestBody:
         required: true
         content:
           application/json:
             schema:
               $ref: '#/components/schemas/ReadingInput'
-            examples:
-              temperature:
-                value:
-                  sensorId: TEMP-001
-                  value: -18.5
-              pressure:
-                value:
-                  sensorId: PRESS-003
-                  value: 1013.25
-              acceleration:
-                value:
-                  sensorId: ACC-002
-                  value: 5.0
-              gps:
-                value:
-                  sensorId: GPS-002
-                  value:
-                    latitude: 39.7436
-                    longitude: -8.8071
       responses:
         '201':
-          description: Resource created.
+          description: Created
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Reading'
-              examples:
-                temperature:
-                  value:
-                    id: 1001
-                    sensorId: TEMP-001
-                    type: TEMPERATURE
-                    orderId: 23456
-                    packageNumber: 1
-                    productCode: null
-                    timestamp: '2026-11-01T14:30:00Z'
-                    value: -18.5
-                    unit: C
-                pressure:
-                  value:
-                    id: 1002
-                    sensorId: PRESS-003
-                    type: ATMOSPHERIC_PRESSURE
-                    orderId: 23456
-                    packageNumber: 3
-                    productCode: BCE
-                    timestamp: '2026-11-01T14:31:00Z'
-                    value: 1013.25
-                    unit: hPa
-                acceleration:
-                  value:
-                    id: 1003
-                    sensorId: ACC-002
-                    type: ACCELERATION
-                    orderId: 23456
-                    packageNumber: 2
-                    productCode: ABC
-                    timestamp: '2026-11-01T14:35:00Z'
-                    value: 5.0
-                    unit: g
-                gps:
-                  value:
-                    id: 1004
-                    sensorId: GPS-002
-                    type: GPS
-                    orderId: 23456
-                    packageNumber: 2
-                    productCode: ABC
-                    timestamp: '2026-11-01T14:36:00Z'
-                    value:
-                      latitude: 39.7436
-                      longitude: -8.8071
-                    unit: degrees
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '415':
-          $ref: '#/components/responses/UnsupportedMediaType'
-        '500':
-          $ref: '#/components/responses/InternalError'
-        '200':
-          description: 'Known inactive sensor: acknowledge and ignore the message without storing a reading
-            or impact.'
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/IgnoredReading'
-              examples:
-                ignored:
-                  value:
-                    sensorId: TEMP-001
-                    accepted: false
-                    reason: INACTIVE_SENSOR
-  /sensors/{sensorId}/readings:
+                $ref: '#/components/schemas/SensorViews.Received'
+        '204':
+          description: Inactive sensor. No reading stored.
     get:
-      tags:
-      - Readings
-      summary: EP12. Get the accepted reading history of a sensor
-      description: Return accepted readings ordered by timestamp ascending, then by reading ID ascending.
-        from and to are optional inclusive UTC-comparable receipt-time bounds. Empty history returns [].
-        Historical readings remain available after delivery, but ignored messages never appear in this
-        history. MANAGER and LOGISTICS can inspect all orders. CUSTOMER is restricted by the server to
-        orders whose customer.id matches the authenticated account; caller-supplied IDs never grant access.
-        A request for another customer's resource returns 404.
-      operationId: listSensorReadings
-      x-endpoint-id: EP12
+      operationId: EP22
+      summary: Listar leituras de um sensor
+      security:
+      - UserJWT: []
       x-roles:
-      - LOGISTICS
-      - MANAGER
+      - ADMIN
       - CUSTOMER
+      - MANAGER
       parameters:
-      - $ref: '#/components/parameters/SensorId'
-      - $ref: '#/components/parameters/From'
-      - $ref: '#/components/parameters/To'
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
       responses:
         '200':
-          description: Successful response.
+          description: OK
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/Reading'
-              examples:
-                history:
-                  value:
-                  - id: 1001
-                    sensorId: TEMP-001
-                    type: TEMPERATURE
-                    orderId: 23456
-                    packageNumber: 1
-                    productCode: null
-                    timestamp: '2026-11-01T14:30:00Z'
-                    value: -18.5
-                    unit: C
-                empty:
-                  value: []
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /readings/latest:
+                  $ref: '#/components/schemas/SensorViews.Reading'
+  /readings/temperature/latest:
     get:
-      tags:
-      - Readings
-      summary: EP13. Get the latest reading of each active sensor
-      description: Return exactly one entry per matching active sensor, ordered by sensor ID. The latest
-        reading is the greatest (timestamp, id) pair. Return reading=null when an active sensor has no
-        accepted readings; do not silently omit it. Inactive sensors are never included. type=TEMPERATURE
-        implements the manager/customer temperature queries in the brief; omitting type selects all four
-        sensor types. Optional orderId/packageNumber filters narrow the result without changing authorization.
-        MANAGER and LOGISTICS can inspect all orders. CUSTOMER is restricted by the server to orders whose
-        customer.id matches the authenticated account; caller-supplied IDs never grant access. A request
-        for another customer's resource returns 404.
-      operationId: listLatestReadings
-      x-endpoint-id: EP13
+      operationId: EP23
+      summary: Consultar última temperatura de todos os sensores ativos
+      security:
+      - UserJWT: []
       x-roles:
-      - LOGISTICS
+      - ADMIN
       - MANAGER
-      - CUSTOMER
-      parameters:
-      - $ref: '#/components/parameters/TypeFilter'
-      - $ref: '#/components/parameters/OrderFilter'
-      - $ref: '#/components/parameters/PackageFilter'
       responses:
         '200':
-          description: Successful response.
+          description: OK
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/LatestReading'
-              examples:
-                temperature:
-                  value:
-                  - sensorId: TEMP-001
-                    type: TEMPERATURE
-                    orderId: 23456
-                    packageNumber: 1
-                    productCode: null
-                    reading:
-                      id: 1001
-                      timestamp: '2026-11-01T14:30:00Z'
-                      value: -18.5
-                      unit: C
-                activeSensorWithoutReadings:
-                  value:
-                  - sensorId: TEMP-004
-                    type: TEMPERATURE
-                    orderId: 23457
-                    packageNumber: 1
-                    productCode: null
-                    reading: null
-                allTypes:
-                  value:
-                  - sensorId: ACC-002
-                    type: ACCELERATION
-                    orderId: 23456
-                    packageNumber: 2
-                    productCode: ABC
-                    reading:
-                      id: 1003
-                      timestamp: '2026-11-01T14:35:00Z'
-                      value: 5.0
-                      unit: g
-                  - sensorId: GPS-002
-                    type: GPS
-                    orderId: 23456
-                    packageNumber: 2
-                    productCode: ABC
-                    reading:
-                      id: 1004
-                      timestamp: '2026-11-01T14:36:00Z'
-                      value:
-                        latitude: 39.7436
-                        longitude: -8.8071
-                      unit: degrees
-                  - sensorId: PRESS-003
-                    type: ATMOSPHERIC_PRESSURE
-                    orderId: 23456
-                    packageNumber: 3
-                    productCode: BCE
-                    reading:
-                      id: 1002
-                      timestamp: '2026-11-01T14:31:00Z'
-                      value: 1013.25
-                      unit: hPa
-                  - sensorId: TEMP-001
-                    type: TEMPERATURE
-                    orderId: 23456
-                    packageNumber: 1
-                    productCode: null
-                    reading:
-                      id: 1001
-                      timestamp: '2026-11-01T14:30:00Z'
-                      value: -18.5
-                      unit: C
-                empty:
-                  value: []
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalError'
-  /impacts:
+                  $ref: '#/components/schemas/SensorViews.Temperature'
+  /readings/temperature/mine/latest:
     get:
-      tags:
-      - Impacts
-      summary: EP14. Get impacts and the affected products, volumes and orders
-      description: Return a read-only view of accepted acceleration readings, ordered by timestamp descending
-        and reading ID descending. Each impact includes acceleration in g, receipt time, the affected
-        products and the related volume/order/customer. The frontend can describe an impact to a customer
-        and provide the manager with links to EP04 and EP06. Sensors attached to a specific product affect
-        that product; volume-level sensors affect every product in the volume. Optional orderId/packageNumber
-        and inclusive from/to filters are combined. Previously recorded impacts remain queryable after
-        delivery; messages ignored after delivery never create impacts. No email, editable alerts or extra
-        threshold-management service is included. MANAGER and LOGISTICS can inspect all orders. CUSTOMER
-        is restricted by the server to orders whose customer.id matches the authenticated account; caller-supplied
-        IDs never grant access. A request for another customer's resource returns 404.
-      operationId: listImpacts
-      x-endpoint-id: EP14
+      operationId: EP24
+      summary: Consultar última temperatura dos sensores das encomendas do cliente
+      security:
+      - UserJWT: []
       x-roles:
-      - LOGISTICS
-      - MANAGER
       - CUSTOMER
-      parameters:
-      - $ref: '#/components/parameters/OrderFilter'
-      - $ref: '#/components/parameters/PackageFilter'
-      - $ref: '#/components/parameters/From'
-      - $ref: '#/components/parameters/To'
       responses:
         '200':
-          description: Successful response.
+          description: OK
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/Impact'
-              examples:
-                impacts:
-                  value:
-                  - readingId: 1003
-                    sensorId: ACC-002
-                    orderId: 23456
-                    packageNumber: 2
-                    customer:
-                      id: 10001
-                      name: Maria Silva
-                    products:
-                    - code: ABC
-                      name: Televisor ABC
-                      type: ELECTRONICS
-                      quantity: 1
-                    timestamp: '2026-11-01T14:35:00Z'
-                    acceleration: 5.0
-                    unit: g
-                empty:
-                  value: []
-        '400':
-          $ref: '#/components/responses/BadRequest'
-        '401':
-          $ref: '#/components/responses/Unauthorized'
-        '403':
-          $ref: '#/components/responses/Forbidden'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '500':
-          $ref: '#/components/responses/InternalError'
+                  $ref: '#/components/schemas/SensorViews.Mine'
+  /packages/{id}/readings:
+    get:
+      operationId: EP25
+      summary: Consultar leituras de um volume
+      security:
+      - UserJWT: []
+      x-roles:
+      - ADMIN
+      - CUSTOMER
+      - MANAGER
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SensorViews.Latest'
+  /sensors/{id}/readings/acceleration:
+    get:
+      operationId: EP26
+      summary: Consultar leituras de aceleração
+      security:
+      - UserJWT: []
+      x-roles:
+      - ADMIN
+      - CUSTOMER
+      - MANAGER
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/SensorViews.Acceleration'
+  /packages/{id}/location:
+    get:
+      operationId: EP27
+      summary: Consultar localização de um volume
+      security:
+      - UserJWT: []
+      x-roles:
+      - ADMIN
+      - CUSTOMER
+      - MANAGER
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PackageViews.Location'
+  /alerts:
+    get:
+      operationId: EP28
+      summary: Listar alertas
+      security:
+      - UserJWT: []
+      x-roles:
+      - ADMIN
+      - MANAGER
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AlertViews.Summary'
+  /alerts/{id}:
+    get:
+      operationId: EP29
+      summary: Consultar detalhes de um alerta
+      security:
+      - UserJWT: []
+      x-roles:
+      - ADMIN
+      - CUSTOMER
+      - MANAGER
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AlertViews.Detail'
+  /orders/{id}/alerts:
+    get:
+      operationId: EP30
+      summary: Listar alertas de uma encomenda
+      security:
+      - UserJWT: []
+      x-roles:
+      - ADMIN
+      - CUSTOMER
+      - MANAGER
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AlertViews.OrderAlert'
+  /alerts/mine:
+    get:
+      operationId: EP31
+      summary: Listar alertas das encomendas do cliente
+      security:
+      - UserJWT: []
+      x-roles:
+      - CUSTOMER
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AlertViews.Mine'
+  /packages/{id}/events:
+    get:
+      operationId: EP32
+      summary: Consultar eventos de um volume
+      security:
+      - UserJWT: []
+      x-roles:
+      - ADMIN
+      - CUSTOMER
+      - MANAGER
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AlertViews.Event'
+  /integration/logistics/orders:
+    post:
+      operationId: EP33
+      summary: Registar encomenda pronta para expedição
+      security:
+      - LogisticsToken: []
+      x-roles:
+      - LOGISTICS
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/OrderInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogisticsViews.Registered'
+  /integration/logistics/orders/{id}/packages:
+    post:
+      operationId: EP34
+      summary: Adicionar volumes a uma encomenda
+      security:
+      - LogisticsToken: []
+      x-roles:
+      - LOGISTICS
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PackagesInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogisticsViews.Added'
+  /integration/logistics/orders/{id}/status:
+    patch:
+      operationId: EP35
+      summary: Atualizar estado de uma encomenda
+      security:
+      - LogisticsToken: []
+      x-roles:
+      - LOGISTICS
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DispatchInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogisticsViews.Status'
+  /integration/logistics/packages/{id}/delivery:
+    patch:
+      operationId: EP36
+      summary: Registar entrega de um volume
+      security:
+      - LogisticsToken: []
+      x-roles:
+      - LOGISTICS
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliveryInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogisticsViews.PackageDelivery'
+  /integration/logistics/orders/{id}/delivery:
+    patch:
+      operationId: EP37
+      summary: Registar entrega de uma encomenda
+      security:
+      - LogisticsToken: []
+      x-roles:
+      - LOGISTICS
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LogisticsViews.Delivery'
+  /users:
+    get:
+      operationId: EP38
+      summary: Listar utilizadores
+      security:
+      - UserJWT: []
+      x-roles:
+      - ADMIN
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AccountViews.Profile'
+    post:
+      operationId: EP39
+      summary: Criar utilizador
+      security:
+      - UserJWT: []
+      x-roles:
+      - ADMIN
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UserInput'
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountViews.Profile'
+  /users/{id}/role:
+    put:
+      operationId: EP40
+      summary: Alterar role de um utilizador
+      security:
+      - UserJWT: []
+      x-roles:
+      - ADMIN
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountViews.Role'
+  /users/{id}/status:
+    patch:
+      operationId: EP41
+      summary: Ativar/Desativar utilizador
+      security:
+      - UserJWT: []
+      x-roles:
+      - ADMIN
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ActiveInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountViews.Status'
+  /users/{id}:
+    put:
+      operationId: EP42
+      summary: Editar utilizador
+      security:
+      - UserJWT: []
+      x-roles:
+      - ADMIN
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EditInput'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccountViews.Edited'
+  /users/{id}/history:
+    get:
+      operationId: EP43
+      summary: Consultar histórico de atividade de um utilizador
+      security:
+      - UserJWT: []
+      x-roles:
+      - ADMIN
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/OrderViews.History'
 components:
+  securitySchemes:
+    UserJWT:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+    LogisticsToken:
+      type: http
+      scheme: bearer
+    SensorToken:
+      type: http
+      scheme: bearer
   schemas:
-    Customer:
+    AccountViews.Profile:
       type: object
-      additionalProperties: false
       required:
       - id
+      - username
       - name
+      - email
+      - role
+      - active
       properties:
         id:
           type: integer
-          format: int64
-          minimum: 1
-          description: Customer identifier supplied by Logistics. Customer access is matched to the authenticated
-            account, not to a caller-selected identity.
+        username:
+          type: string
         name:
           type: string
-          minLength: 1
-          maxLength: 120
-          description: Customer name needed to identify the customer associated with an order.
-    ProductType:
-      type: string
-      enum:
-      - FOOD
-      - ELECTRONICS
-      - OTHER
-      description: Proposed compile-time product categories for the test scenario. Extend the enumeration
-        in code, not through a management endpoint.
-    PackagingType:
-      type: string
-      enum:
-      - ISOTHERMAL_BOX
-      - PRODUCT_PACKAGING
-      - STANDARD_BOX
-      description: Proposed compile-time packaging types. PRODUCT_PACKAGING means the original product
-        box is also the shipping volume; no additional outer box is required.
-    SensorType:
-      type: string
-      enum:
-      - TEMPERATURE
-      - ATMOSPHERIC_PRESSURE
-      - ACCELERATION
-      - GPS
-      description: The four sensor categories described in the project brief.
-    DeliveryStatus:
-      type: string
-      enum:
-      - IN_TRANSIT
-      - DELIVERED
-      description: Only monitoring and delivered states are needed here; checkout and payment states are
-        outside the application.
-    Product:
+        email:
+          type: string
+        role:
+          type: string
+        active:
+          type: boolean
+    AccountViews.Login:
       type: object
-      additionalProperties: false
       required:
-      - code
+      - token
+      - username
       - name
-      - type
-      - quantity
+      - email
+      - role
       properties:
-        code:
+        token:
           type: string
-          minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-          description: External product/model code supplied by Logistics.
+        username:
+          type: string
         name:
           type: string
-          minLength: 1
-          maxLength: 160
-        type:
-          $ref: '#/components/schemas/ProductType'
-        quantity:
-          type: integer
-          minimum: 1
-      description: A product line in a volume. This records relevant logistics data; it does not create
-        or manage product types or an e-commerce catalogue. Product codes must be unique within one volume.
-    SensorRegistration:
+        email:
+          type: string
+        role:
+          type: string
+    AccountViews.Edited:
       type: object
-      additionalProperties: false
       required:
       - id
-      - type
+      - username
+      - name
+      - email
+      - role
       properties:
         id:
+          type: integer
+        username:
           type: string
-          minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-          description: Globally unique physical sensor identifier.
-        type:
-          $ref: '#/components/schemas/SensorType'
-        productCode:
+        name:
+          type: string
+        email:
+          type: string
+        role:
+          type: string
+    AccountViews.Role:
+      type: object
+      required:
+      - id
+      - username
+      - role
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        role:
+          type: string
+    AccountViews.Status:
+      type: object
+      required:
+      - id
+      - username
+      - active
+      properties:
+        id:
+          type: integer
+        username:
+          type: string
+        active:
+          type: boolean
+    AccountViews.Message:
+      type: object
+      required:
+      - message
+      properties:
+        message:
+          type: string
+    LogisticsViews.Registered:
+      type: object
+      required:
+      - id
+      - status
+      - packageCount
+      - message
+      properties:
+        id:
+          type: integer
+        status:
+          type: string
+        packageCount:
+          type: integer
+        message:
+          type: string
+    LogisticsViews.AddedPackage:
+      type: object
+      required:
+      - id
+      - number
+      - status
+      - sensorCount
+      properties:
+        id:
+          type: integer
+        number:
+          type: integer
+        status:
+          type: string
+        sensorCount:
+          type: integer
+    LogisticsViews.Added:
+      type: object
+      required:
+      - orderId
+      - packages
+      - message
+      properties:
+        orderId:
+          type: integer
+        packages:
+          type: array
+          items:
+            $ref: '#/components/schemas/LogisticsViews.AddedPackage'
+        message:
+          type: string
+    LogisticsViews.Status:
+      type: object
+      required:
+      - id
+      - status
+      - message
+      properties:
+        id:
+          type: integer
+        status:
+          type: string
+        message:
+          type: string
+    LogisticsViews.Sensor:
+      type: object
+      required:
+      - id
+      - status
+      properties:
+        id:
+          type: integer
+        status:
+          type: string
+    LogisticsViews.PackageDelivery:
+      type: object
+      required:
+      - packageId
+      - status
+      - deliveryDate
+      - sensors
+      - message
+      properties:
+        packageId:
+          type: integer
+        status:
+          type: string
+        deliveryDate:
           type:
           - string
           - 'null'
-          minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-          description: Product in this volume whose packaging contains the sensor. Null or omitted means
-            a sensor in the shipping packaging, applicable to all products in that volume.
-          default: null
-      description: Registration also associates and activates the sensor. A non-null productCode must
-        exist among this volume's products. Sensor types and factory configuration are not editable through
-        this API.
-    PackageCreate:
+        sensors:
+          type: array
+          items:
+            $ref: '#/components/schemas/LogisticsViews.Sensor'
+        message:
+          type: string
+    LogisticsViews.Delivery:
       type: object
-      additionalProperties: false
       required:
+      - id
+      - status
+      - deactivatedSensorCount
+      - message
+      properties:
+        id:
+          type: integer
+        status:
+          type: string
+        deactivatedSensorCount:
+          type: integer
+        message:
+          type: string
+    PackageViews.Ref:
+      type: object
+      required:
+      - id
       - number
-      - warehouseId
+      properties:
+        id:
+          type: integer
+        number:
+          type: integer
+    PackageViews.Brief:
+      type: object
+      required:
+      - id
+      - number
+      - status
+      - packagingType
+      properties:
+        id:
+          type: integer
+        number:
+          type: integer
+        status:
+          type: string
+        packagingType:
+          type: string
+    PackageViews.Summary:
+      type: object
+      required:
+      - id
+      - number
+      - status
+      - packagingType
+      - sensorCount
+      - productCount
+      properties:
+        id:
+          type: integer
+        number:
+          type: integer
+        status:
+          type: string
+        packagingType:
+          type: string
+        sensorCount:
+          type: integer
+        productCount:
+          type: integer
+    PackageViews.Detail:
+      type: object
+      required:
+      - id
+      - number
+      - orderId
+      - status
       - packagingType
       - products
       - sensors
       properties:
+        id:
+          type: integer
         number:
           type: integer
-          format: int64
-          minimum: 1
-          description: Logistics volume number, unique within its order; this is not a global package
-            ID.
-        warehouseId:
+        orderId:
           type: integer
-          format: int64
-          minimum: 1
-          description: Identifier of the warehouse that prepared this volume.
+        status:
+          type: string
         packagingType:
-          $ref: '#/components/schemas/PackagingType'
+          type: string
         products:
           type: array
           items:
-            $ref: '#/components/schemas/Product'
-          minItems: 1
+            $ref: '#/components/schemas/PackageViews.ProductLine'
         sensors:
           type: array
           items:
-            $ref: '#/components/schemas/SensorRegistration'
-          minItems: 1
-      description: A monitored shipping volume ready for dispatch. At least one active sensor is required.
-        Product codes and sensor IDs must not be repeated within the request. Packaging and product type
-        compatibility is checked against the compile-time configuration.
-    OrderCreate:
+            $ref: '#/components/schemas/SensorViews.Brief'
+    PackageViews.Status:
       type: object
-      additionalProperties: false
+      required:
+      - id
+      - number
+      - status
+      - shipmentDate
+      - deliveryDate
+      properties:
+        id:
+          type: integer
+        number:
+          type: integer
+        status:
+          type: string
+        shipmentDate:
+          type:
+          - string
+          - 'null'
+        deliveryDate:
+          type:
+          - string
+          - 'null'
+    PackageViews.ProductLine:
+      type: object
+      required:
+      - id
+      - name
+      - quantity
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        quantity:
+          type: integer
+    PackageViews.OrderProduct:
+      type: object
+      required:
+      - id
+      - name
+      - quantity
+      - packageId
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        quantity:
+          type: integer
+        packageId:
+          type: integer
+    PackageViews.Product:
+      type: object
+      required:
+      - id
+      - name
+      - quantity
+      - package
+      - orderId
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+        quantity:
+          type: integer
+        package:
+          $ref: '#/components/schemas/PackageViews.Ref'
+        orderId:
+          type: integer
+    PackageViews.Location:
+      type: object
+      required:
+      - packageId
+      - latitude
+      - longitude
+      - timestamp
+      properties:
+        packageId:
+          type: integer
+        latitude:
+          type: number
+        longitude:
+          type: number
+        timestamp:
+          type: string
+    SensorViews.Brief:
+      type: object
+      required:
+      - id
+      - identifier
+      - type
+      - status
+      properties:
+        id:
+          type: integer
+        identifier:
+          type: string
+        type:
+          type: string
+        status:
+          type: string
+    SensorViews.Summary:
+      type: object
+      required:
+      - id
+      - identifier
+      - type
+      - status
+      - packageId
+      - orderId
+      properties:
+        id:
+          type: integer
+        identifier:
+          type: string
+        type:
+          type: string
+        status:
+          type: string
+        packageId:
+          type: integer
+        orderId:
+          type: integer
+    SensorViews.Detail:
+      type: object
+      required:
+      - id
+      - identifier
+      - type
+      - status
+      - package
+      - orderId
+      - activationDate
+      - latestReading
+      properties:
+        id:
+          type: integer
+        identifier:
+          type: string
+        type:
+          type: string
+        status:
+          type: string
+        package:
+          $ref: '#/components/schemas/PackageViews.Ref'
+        orderId:
+          type: integer
+        activationDate:
+          type: string
+        latestReading:
+          anyOf:
+          - $ref: '#/components/schemas/SensorViews.Last'
+          - type: 'null'
+    SensorViews.Last:
+      type: object
+      required:
+      - value
+      - date
+      properties:
+        value:
+          oneOf:
+          - type: number
+          - $ref: '#/components/schemas/Coordinates'
+        date:
+          type: string
+    SensorViews.Reading:
+      type: object
+      required:
+      - id
+      - value
+      - timestamp
+      properties:
+        id:
+          type: integer
+        value:
+          oneOf:
+          - type: number
+          - $ref: '#/components/schemas/Coordinates'
+        unit:
+          type: string
+        timestamp:
+          type: string
+    SensorViews.Latest:
+      type: object
+      required:
+      - sensorId
+      - type
+      - value
+      - timestamp
+      properties:
+        sensorId:
+          type: integer
+        type:
+          type: string
+        value:
+          oneOf:
+          - type: number
+          - $ref: '#/components/schemas/Coordinates'
+        unit:
+          type: string
+        timestamp:
+          type: string
+    SensorViews.Acceleration:
+      type: object
+      required:
+      - id
+      - sensorId
+      - value
+      - timestamp
+      properties:
+        id:
+          type: integer
+        sensorId:
+          type: integer
+        value:
+          oneOf:
+          - type: number
+          - $ref: '#/components/schemas/Coordinates'
+        unit:
+          type: string
+        timestamp:
+          type: string
+    SensorViews.Temperature:
+      type: object
+      required:
+      - sensorId
+      - identifier
+      - orderId
+      - packageId
+      - value
+      - timestamp
+      properties:
+        sensorId:
+          type: integer
+        identifier:
+          type: string
+        orderId:
+          type: integer
+        packageId:
+          type: integer
+        value:
+          oneOf:
+          - type: number
+          - $ref: '#/components/schemas/Coordinates'
+        unit:
+          type: string
+        timestamp:
+          type: string
+    SensorViews.Mine:
+      type: object
+      required:
+      - sensorId
+      - orderId
+      - packageId
+      - value
+      - timestamp
+      properties:
+        sensorId:
+          type: integer
+        orderId:
+          type: integer
+        packageId:
+          type: integer
+        value:
+          oneOf:
+          - type: number
+          - $ref: '#/components/schemas/Coordinates'
+        unit:
+          type: string
+        timestamp:
+          type: string
+    SensorViews.Received:
+      type: object
+      required:
+      - id
+      - sensorId
+      - type
+      - value
+      - timestamp
+      - message
+      properties:
+        id:
+          type: integer
+        sensorId:
+          type: integer
+        type:
+          type: string
+        value:
+          oneOf:
+          - type: number
+          - $ref: '#/components/schemas/Coordinates'
+        timestamp:
+          type: string
+        message:
+          type: string
+    OrderViews.Customer:
+      type: object
+      required:
+      - id
+      - name
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+    OrderViews.Summary:
+      type: object
       required:
       - id
       - customer
+      - status
+      - shipmentDate
+      - packageCount
+      - activeSensorCount
+      properties:
+        id:
+          type: integer
+        customer:
+          $ref: '#/components/schemas/OrderViews.Customer'
+        status:
+          type: string
+        shipmentDate:
+          type:
+          - string
+          - 'null'
+        packageCount:
+          type: integer
+        activeSensorCount:
+          type: integer
+    OrderViews.Mine:
+      type: object
+      required:
+      - id
+      - status
+      - shipmentDate
+      - packageCount
+      - alertCount
+      properties:
+        id:
+          type: integer
+        status:
+          type: string
+        shipmentDate:
+          type:
+          - string
+          - 'null'
+        packageCount:
+          type: integer
+        alertCount:
+          type: integer
+    OrderViews.Status:
+      type: object
+      required:
+      - id
+      - status
+      - shipmentDate
+      - packageCount
+      properties:
+        id:
+          type: integer
+        status:
+          type: string
+        shipmentDate:
+          type:
+          - string
+          - 'null'
+        packageCount:
+          type: integer
+    OrderViews.Detail:
+      type: object
+      required:
+      - id
+      - customer
+      - status
+      - shipmentDate
+      - packageCount
       - packages
       properties:
         id:
           type: integer
-          format: int64
-          minimum: 1
-          description: External order identifier supplied by Logistics; not generated by this backend.
         customer:
-          $ref: '#/components/schemas/Customer'
+          $ref: '#/components/schemas/OrderViews.Customer'
+        status:
+          type: string
+        shipmentDate:
+          type:
+          - string
+          - 'null'
+        packageCount:
+          type: integer
         packages:
           type: array
           items:
-            $ref: '#/components/schemas/PackageCreate'
-          minItems: 1
-      description: The first monitored volume triggers registration of the order. One or more initially
-        ready volumes can be supplied; further volumes arrive through EP02. Payment, basket and unrelated
-        checkout details are deliberately absent.
-    Order:
+            $ref: '#/components/schemas/PackageViews.Brief'
+    OrderViews.History:
       type: object
-      additionalProperties: false
       required:
       - id
-      - customer
-      - status
-      - packageNumbers
+      - action
+      - date
+      - details
       properties:
         id:
           type: integer
-          format: int64
-          minimum: 1
-        customer:
-          $ref: '#/components/schemas/Customer'
-        status:
-          $ref: '#/components/schemas/DeliveryStatus'
-        packageNumbers:
-          type: array
-          items:
-            type: integer
-            format: int64
-            minimum: 1
-          minItems: 1
-          uniqueItems: true
-      description: Order representation. packageNumbers contains the monitored volumes received so far,
-        in ascending order; it is not a declaration that no additional volumes will arrive. Volume details
-        are available through EP05 and EP06.
-    PackageSummary:
+        action:
+          type: string
+        date:
+          type: string
+        details:
+          type: string
+    AlertViews.OrderRef:
       type: object
-      additionalProperties: false
       required:
-      - orderId
-      - number
-      - packagingType
-      - status
-      - sensorIds
+      - id
       properties:
-        orderId:
+        id:
           type: integer
-          format: int64
-          minimum: 1
-        number:
-          type: integer
-          format: int64
-          minimum: 1
-        packagingType:
-          $ref: '#/components/schemas/PackagingType'
-        status:
-          $ref: '#/components/schemas/DeliveryStatus'
-        sensorIds:
-          type: array
-          items:
-            type: string
-            minLength: 1
-            maxLength: 64
-            pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-          minItems: 1
-          uniqueItems: true
-    PackageSensor:
+    AlertViews.ProductRef:
       type: object
-      additionalProperties: false
+      required:
+      - id
+      - name
+      properties:
+        id:
+          type: integer
+        name:
+          type: string
+    AlertViews.Summary:
+      type: object
       required:
       - id
       - type
-      - active
-      - productCode
+      - description
+      - orderId
+      - packageId
+      - date
+      - value
+      - unit
       properties:
         id:
-          type: string
-          minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
+          type: integer
         type:
-          $ref: '#/components/schemas/SensorType'
-        active:
-          type: boolean
-        productCode:
-          type:
-          - string
-          - 'null'
-          minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-    Package:
-      type: object
-      additionalProperties: false
-      required:
-      - orderId
-      - number
-      - warehouseId
-      - packagingType
-      - status
-      - products
-      - sensors
-      properties:
+          type: string
+        description:
+          type: string
         orderId:
           type: integer
-          format: int64
-          minimum: 1
-        number:
+        packageId:
           type: integer
-          format: int64
-          minimum: 1
-        warehouseId:
-          type: integer
-          format: int64
-          minimum: 1
-        packagingType:
-          $ref: '#/components/schemas/PackagingType'
-        status:
-          $ref: '#/components/schemas/DeliveryStatus'
-        products:
-          type: array
-          items:
-            $ref: '#/components/schemas/Product'
-          minItems: 1
-        sensors:
-          type: array
-          items:
-            $ref: '#/components/schemas/PackageSensor'
-          minItems: 1
-      description: Volume detail, including contained products and sensor associations. A delivered volume
-        always has inactive sensors.
-    DeliveryUpdate:
-      type: object
-      additionalProperties: false
-      required:
-      - status
-      properties:
-        status:
+        date:
           type: string
-          const: DELIVERED
-      description: The only exposed transition is delivery to the customer. Repeating it is idempotent.
-        This API does not reopen delivered volumes or orders.
-    Sensor:
+        value:
+          type: number
+        unit:
+          type: string
+    AlertViews.Mine:
       type: object
-      additionalProperties: false
       required:
       - id
       - type
-      - active
+      - description
       - orderId
-      - packageNumber
-      - productCode
+      - packageId
+      - date
       properties:
         id:
-          type: string
-          minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
+          type: integer
         type:
-          $ref: '#/components/schemas/SensorType'
-        active:
-          type: boolean
+          type: string
+        description:
+          type: string
         orderId:
           type: integer
-          format: int64
-          minimum: 1
-        packageNumber:
+        packageId:
           type: integer
-          format: int64
-          minimum: 1
-        productCode:
-          type:
-          - string
-          - 'null'
-          minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-      description: A sensor is active after registration and inactive after delivery of its volume or
-        order. A missing transmission or exhausted battery is not automatically interpreted as delivery
-        or as an inactivity notification.
-    Position:
+        date:
+          type: string
+    AlertViews.OrderAlert:
       type: object
-      additionalProperties: false
+      required:
+      - id
+      - type
+      - description
+      - packageId
+      - date
+      - value
+      - unit
+      properties:
+        id:
+          type: integer
+        type:
+          type: string
+        description:
+          type: string
+        packageId:
+          type: integer
+        date:
+          type: string
+        value:
+          type: number
+        unit:
+          type: string
+    AlertViews.Event:
+      type: object
+      required:
+      - id
+      - type
+      - description
+      - date
+      - value
+      - unit
+      properties:
+        id:
+          type: integer
+        type:
+          type: string
+        description:
+          type: string
+        date:
+          type: string
+        value:
+          type: number
+        unit:
+          type: string
+    AlertViews.Detail:
+      type: object
+      required:
+      - id
+      - type
+      - description
+      - date
+      - value
+      - unit
+      - sensorId
+      - package
+      - order
+      - product
+      properties:
+        id:
+          type: integer
+        type:
+          type: string
+        description:
+          type: string
+        date:
+          type: string
+        value:
+          type: number
+        unit:
+          type: string
+        sensorId:
+          type: integer
+        package:
+          $ref: '#/components/schemas/PackageViews.Ref'
+        order:
+          $ref: '#/components/schemas/AlertViews.OrderRef'
+        product:
+          anyOf:
+          - $ref: '#/components/schemas/AlertViews.ProductRef'
+          - type: 'null'
+    Coordinates:
+      type: object
       required:
       - latitude
       - longitude
@@ -1365,864 +1868,207 @@ components:
           type: number
           minimum: -180
           maximum: 180
-      description: 'Proposed GPS representation: WGS84 latitude/longitude in decimal degrees. No altitude
-        or external map provider is required.'
-    NumericReadingInput:
+    LoginInput:
       type: object
-      additionalProperties: false
       required:
-      - sensorId
-      - value
+      - username
+      - password
       properties:
-        sensorId:
+        username:
           type: string
           minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-        value:
-          type: number
-      description: Used by temperature (degrees Celsius), atmospheric pressure (hPa) and acceleration
-        (g) sensors. The registered sensor determines the type and unit; the sender does not supply either.
-        For an active pressure sensor the value must be positive; for active acceleration it must be non-negative.
-    PositionReadingInput:
-      type: object
-      additionalProperties: false
-      required:
-      - sensorId
-      - value
-      properties:
-        sensorId:
+        password:
           type: string
           minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-        value:
-          $ref: '#/components/schemas/Position'
-      description: Used by a registered GPS sensor. The message contains the sensor identifier and position
-        only.
+    PasswordInput:
+      type: object
+      required:
+      - currentPassword
+      - newPassword
+      properties:
+        currentPassword:
+          type: string
+          minLength: 1
+        newPassword:
+          type: string
+          minLength: 1
     ReadingInput:
-      oneOf:
-      - $ref: '#/components/schemas/NumericReadingInput'
-      - $ref: '#/components/schemas/PositionReadingInput'
-      description: Exactly one sensor message. A server-assigned receipt timestamp is mandatory in stored
-        output, never in input. Additional properties such as timestamp, orderId, packageNumber, type
-        and unit are rejected. Numeric versus GPS payload compatibility is checked against the registered
-        sensor.
-    TemperatureMeasurement:
       type: object
-      additionalProperties: false
       required:
-      - id
-      - timestamp
+      - identifier
       - value
-      - unit
       properties:
-        id:
-          type: integer
-          format: int64
-          minimum: 1
-          description: Server-generated reading identifier.
-        timestamp:
+        identifier:
           type: string
-          format: date-time
-          description: UTC receipt time assigned by the monitoring backend, serialized with Z. Client
-            clocks are not used.
+          minLength: 1
         value:
-          type: number
-        unit:
-          type: string
-          const: C
-    TemperatureReading:
-      type: object
-      additionalProperties: false
-      required:
-      - id
-      - sensorId
-      - type
-      - orderId
-      - packageNumber
-      - productCode
-      - timestamp
-      - value
-      - unit
-      properties:
-        id:
-          type: integer
-          format: int64
-          minimum: 1
-          description: Server-generated reading identifier.
-        sensorId:
-          type: string
-          minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-        type:
-          type: string
-          const: TEMPERATURE
-        orderId:
-          type: integer
-          format: int64
-          minimum: 1
-        packageNumber:
-          type: integer
-          format: int64
-          minimum: 1
-        productCode:
-          type:
-          - string
-          - 'null'
-          minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-        timestamp:
-          type: string
-          format: date-time
-          description: UTC receipt time assigned by the monitoring backend, serialized with Z. Client
-            clocks are not used.
-        value:
-          type: number
-        unit:
-          type: string
-          const: C
-    TemperatureLatestReading:
-      type: object
-      additionalProperties: false
-      required:
-      - sensorId
-      - type
-      - orderId
-      - packageNumber
-      - productCode
-      - reading
-      properties:
-        sensorId:
-          type: string
-          minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-        type:
-          type: string
-          const: TEMPERATURE
-        orderId:
-          type: integer
-          format: int64
-          minimum: 1
-        packageNumber:
-          type: integer
-          format: int64
-          minimum: 1
-        productCode:
-          type:
-          - string
-          - 'null'
-          minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-        reading:
           oneOf:
-          - $ref: '#/components/schemas/TemperatureMeasurement'
-          - type: 'null'
-          description: Null when this active sensor has not yet sent an accepted reading.
-    PressureMeasurement:
+          - type: number
+          - $ref: '#/components/schemas/Coordinates'
+    CustomerInput:
       type: object
-      additionalProperties: false
       required:
       - id
-      - timestamp
-      - value
-      - unit
+      - name
       properties:
         id:
           type: integer
-          format: int64
           minimum: 1
-          description: Server-generated reading identifier.
-        timestamp:
+        name:
           type: string
-          format: date-time
-          description: UTC receipt time assigned by the monitoring backend, serialized with Z. Client
-            clocks are not used.
-        value:
-          type: number
-          exclusiveMinimum: 0
-        unit:
-          type: string
-          const: hPa
-    PressureReading:
+          minLength: 1
+    ProductInput:
       type: object
-      additionalProperties: false
       required:
       - id
-      - sensorId
-      - type
-      - orderId
-      - packageNumber
-      - productCode
-      - timestamp
-      - value
-      - unit
+      - name
+      - quantity
       properties:
         id:
           type: integer
-          format: int64
           minimum: 1
-          description: Server-generated reading identifier.
-        sensorId:
+        name:
           type: string
           minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-        type:
-          type: string
-          const: ATMOSPHERIC_PRESSURE
-        orderId:
+        quantity:
           type: integer
-          format: int64
           minimum: 1
-        packageNumber:
-          type: integer
-          format: int64
-          minimum: 1
-        productCode:
-          type:
-          - string
-          - 'null'
-          minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-        timestamp:
-          type: string
-          format: date-time
-          description: UTC receipt time assigned by the monitoring backend, serialized with Z. Client
-            clocks are not used.
-        value:
-          type: number
-          exclusiveMinimum: 0
-        unit:
-          type: string
-          const: hPa
-    PressureLatestReading:
+    SensorInput:
       type: object
-      additionalProperties: false
       required:
-      - sensorId
+      - identifier
       - type
-      - orderId
-      - packageNumber
-      - productCode
-      - reading
       properties:
-        sensorId:
+        identifier:
           type: string
           minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
         type:
           type: string
-          const: ATMOSPHERIC_PRESSURE
-        orderId:
-          type: integer
-          format: int64
-          minimum: 1
-        packageNumber:
-          type: integer
-          format: int64
-          minimum: 1
-        productCode:
-          type:
-          - string
-          - 'null'
-          minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-        reading:
-          oneOf:
-          - $ref: '#/components/schemas/PressureMeasurement'
-          - type: 'null'
-          description: Null when this active sensor has not yet sent an accepted reading.
-    AccelerationMeasurement:
+          enum:
+          - TEMPERATURE
+          - PRESSURE
+          - ACCELERATION
+          - GPS
+    PackageInput:
       type: object
-      additionalProperties: false
       required:
-      - id
-      - timestamp
-      - value
-      - unit
-      properties:
-        id:
-          type: integer
-          format: int64
-          minimum: 1
-          description: Server-generated reading identifier.
-        timestamp:
-          type: string
-          format: date-time
-          description: UTC receipt time assigned by the monitoring backend, serialized with Z. Client
-            clocks are not used.
-        value:
-          type: number
-          minimum: 0
-        unit:
-          type: string
-          const: g
-    AccelerationReading:
-      type: object
-      additionalProperties: false
-      required:
-      - id
-      - sensorId
-      - type
-      - orderId
-      - packageNumber
-      - productCode
-      - timestamp
-      - value
-      - unit
-      properties:
-        id:
-          type: integer
-          format: int64
-          minimum: 1
-          description: Server-generated reading identifier.
-        sensorId:
-          type: string
-          minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-        type:
-          type: string
-          const: ACCELERATION
-        orderId:
-          type: integer
-          format: int64
-          minimum: 1
-        packageNumber:
-          type: integer
-          format: int64
-          minimum: 1
-        productCode:
-          type:
-          - string
-          - 'null'
-          minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-        timestamp:
-          type: string
-          format: date-time
-          description: UTC receipt time assigned by the monitoring backend, serialized with Z. Client
-            clocks are not used.
-        value:
-          type: number
-          minimum: 0
-        unit:
-          type: string
-          const: g
-    AccelerationLatestReading:
-      type: object
-      additionalProperties: false
-      required:
-      - sensorId
-      - type
-      - orderId
-      - packageNumber
-      - productCode
-      - reading
-      properties:
-        sensorId:
-          type: string
-          minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-        type:
-          type: string
-          const: ACCELERATION
-        orderId:
-          type: integer
-          format: int64
-          minimum: 1
-        packageNumber:
-          type: integer
-          format: int64
-          minimum: 1
-        productCode:
-          type:
-          - string
-          - 'null'
-          minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-        reading:
-          oneOf:
-          - $ref: '#/components/schemas/AccelerationMeasurement'
-          - type: 'null'
-          description: Null when this active sensor has not yet sent an accepted reading.
-    GpsMeasurement:
-      type: object
-      additionalProperties: false
-      required:
-      - id
-      - timestamp
-      - value
-      - unit
-      properties:
-        id:
-          type: integer
-          format: int64
-          minimum: 1
-          description: Server-generated reading identifier.
-        timestamp:
-          type: string
-          format: date-time
-          description: UTC receipt time assigned by the monitoring backend, serialized with Z. Client
-            clocks are not used.
-        value:
-          $ref: '#/components/schemas/Position'
-        unit:
-          type: string
-          const: degrees
-    GpsReading:
-      type: object
-      additionalProperties: false
-      required:
-      - id
-      - sensorId
-      - type
-      - orderId
-      - packageNumber
-      - productCode
-      - timestamp
-      - value
-      - unit
-      properties:
-        id:
-          type: integer
-          format: int64
-          minimum: 1
-          description: Server-generated reading identifier.
-        sensorId:
-          type: string
-          minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-        type:
-          type: string
-          const: GPS
-        orderId:
-          type: integer
-          format: int64
-          minimum: 1
-        packageNumber:
-          type: integer
-          format: int64
-          minimum: 1
-        productCode:
-          type:
-          - string
-          - 'null'
-          minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-        timestamp:
-          type: string
-          format: date-time
-          description: UTC receipt time assigned by the monitoring backend, serialized with Z. Client
-            clocks are not used.
-        value:
-          $ref: '#/components/schemas/Position'
-        unit:
-          type: string
-          const: degrees
-    GpsLatestReading:
-      type: object
-      additionalProperties: false
-      required:
-      - sensorId
-      - type
-      - orderId
-      - packageNumber
-      - productCode
-      - reading
-      properties:
-        sensorId:
-          type: string
-          minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-        type:
-          type: string
-          const: GPS
-        orderId:
-          type: integer
-          format: int64
-          minimum: 1
-        packageNumber:
-          type: integer
-          format: int64
-          minimum: 1
-        productCode:
-          type:
-          - string
-          - 'null'
-          minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-        reading:
-          oneOf:
-          - $ref: '#/components/schemas/GpsMeasurement'
-          - type: 'null'
-          description: Null when this active sensor has not yet sent an accepted reading.
-    Reading:
-      oneOf:
-      - $ref: '#/components/schemas/TemperatureReading'
-      - $ref: '#/components/schemas/PressureReading'
-      - $ref: '#/components/schemas/AccelerationReading'
-      - $ref: '#/components/schemas/GpsReading'
-      discriminator:
-        propertyName: type
-        mapping:
-          TEMPERATURE: '#/components/schemas/TemperatureReading'
-          ATMOSPHERIC_PRESSURE: '#/components/schemas/PressureReading'
-          ACCELERATION: '#/components/schemas/AccelerationReading'
-          GPS: '#/components/schemas/GpsReading'
-    LatestReading:
-      oneOf:
-      - $ref: '#/components/schemas/TemperatureLatestReading'
-      - $ref: '#/components/schemas/PressureLatestReading'
-      - $ref: '#/components/schemas/AccelerationLatestReading'
-      - $ref: '#/components/schemas/GpsLatestReading'
-      discriminator:
-        propertyName: type
-        mapping:
-          TEMPERATURE: '#/components/schemas/TemperatureLatestReading'
-          ATMOSPHERIC_PRESSURE: '#/components/schemas/PressureLatestReading'
-          ACCELERATION: '#/components/schemas/AccelerationLatestReading'
-          GPS: '#/components/schemas/GpsLatestReading'
-    IgnoredReading:
-      type: object
-      additionalProperties: false
-      required:
-      - sensorId
-      - accepted
-      - reason
-      properties:
-        sensorId:
-          type: string
-          minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-        accepted:
-          type: boolean
-          const: false
-        reason:
-          type: string
-          const: INACTIVE_SENSOR
-      description: The request is acknowledged but no reading, impact, timestamp record or latest-reading
-        update is persisted.
-    Impact:
-      type: object
-      additionalProperties: false
-      required:
-      - readingId
-      - sensorId
-      - orderId
-      - packageNumber
-      - customer
+      - number
+      - packagingType
       - products
-      - timestamp
-      - acceleration
-      - unit
+      - sensors
       properties:
-        readingId:
+        number:
           type: integer
-          format: int64
           minimum: 1
-        sensorId:
+        packagingType:
           type: string
           minLength: 1
-          maxLength: 64
-          pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-        orderId:
-          type: integer
-          format: int64
-          minimum: 1
-        packageNumber:
-          type: integer
-          format: int64
-          minimum: 1
-        customer:
-          $ref: '#/components/schemas/Customer'
         products:
           type: array
-          items:
-            $ref: '#/components/schemas/Product'
           minItems: 1
-        timestamp:
-          type: string
-          format: date-time
-          description: Server receipt time of the corresponding acceleration reading.
-        acceleration:
-          type: number
-          minimum: 0
-        unit:
-          type: string
-          const: g
-      description: Read-only projection of an accepted acceleration message, not an independent editable
-        alert. products contains the associated product when productCode is set; otherwise it contains
-        all products in the affected volume. Each accepted acceleration reading yields one impact. The
-        factory threshold is enforced by the sensor/simulator; the backend does not invent a universal
-        5g threshold.
-    Error:
+          items:
+            $ref: '#/components/schemas/ProductInput'
+        sensors:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/SensorInput'
+    OrderInput:
       type: object
-      additionalProperties: false
       required:
-      - code
-      - message
+      - id
+      - customer
+      - packages
       properties:
-        code:
+        id:
+          type: integer
+          minimum: 1
+        customer:
+          $ref: '#/components/schemas/CustomerInput'
+        packages:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/PackageInput'
+    PackagesInput:
+      type: object
+      required:
+      - packages
+      properties:
+        packages:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/PackageInput'
+    DispatchInput:
+      type: object
+      required:
+      - status
+      properties:
+        status:
+          const: IN_TRANSIT
+    DeliveryInput:
+      type: object
+      required:
+      - deliveryDate
+      properties:
+        deliveryDate:
           type: string
           minLength: 1
-        message:
+    UserInput:
+      type: object
+      required:
+      - username
+      - password
+      - name
+      - email
+      - role
+      properties:
+        username:
           type: string
           minLength: 1
-      description: A concise error response without internal exception traces.
-  parameters:
-    OrderId:
-      name: orderId
-      in: path
-      required: true
-      schema:
-        type: integer
-        format: int64
-        minimum: 1
-      example: 23456
-      description: External order identifier.
-    PackageNumber:
-      name: packageNumber
-      in: path
-      required: true
-      schema:
-        type: integer
-        format: int64
-        minimum: 1
-      example: 2
-      description: Volume number within the order in the path; validated as a pair.
-    SensorId:
-      name: sensorId
-      in: path
-      required: true
-      schema:
-        type: string
-        minLength: 1
-        maxLength: 64
-        pattern: ^[A-Za-z0-9][A-Za-z0-9._-]*$
-      example: TEMP-001
-    OrderFilter:
-      name: orderId
-      in: query
-      required: false
-      schema:
-        type: integer
-        format: int64
-        minimum: 1
-      example: 23456
-      description: Restrict to one accessible order. A missing or inaccessible specified order returns
-        404.
-    PackageFilter:
-      name: packageNumber
-      in: query
-      required: false
-      schema:
-        type: integer
-        format: int64
-        minimum: 1
-      example: 2
-      description: Requires orderId (otherwise 400). A missing volume in that order returns 404.
-    TypeFilter:
-      name: type
-      in: query
-      required: false
-      schema:
-        $ref: '#/components/schemas/SensorType'
-      example: TEMPERATURE
-      description: Restrict to the given sensor type; omit for all four types.
-    From:
-      name: from
-      in: query
-      required: false
-      schema:
-        type: string
-        format: date-time
-      example: '2026-11-01T00:00:00Z'
-      description: Inclusive lower bound for the backend receipt timestamp. If both bounds are supplied,
-        from must not be later than to (400 otherwise).
-    To:
-      name: to
-      in: query
-      required: false
-      schema:
-        type: string
-        format: date-time
-      example: '2026-11-01T23:59:59Z'
-      description: Inclusive upper bound for the backend receipt timestamp.
-  responses:
-    BadRequest:
-      description: Malformed JSON, invalid field, incompatible sensor value/type, unsupported compile-time
-        type or invalid query combination.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-          examples:
-            error:
-              value:
-                code: INVALID_REQUEST
-                message: Malformed JSON, invalid field, incompatible sensor value/type, unsupported compile-time
-                  type or invalid query combination.
-    Unauthorized:
-      description: Missing or invalid HTTP Basic credentials.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-          examples:
-            error:
-              value:
-                code: UNAUTHENTICATED
-                message: Missing or invalid HTTP Basic credentials.
-      headers:
-        WWW-Authenticate:
-          schema:
-            type: string
-          example: Basic realm="monitoring", charset="UTF-8"
-          description: HTTP Basic authentication challenge.
-    Forbidden:
-      description: Authenticated account does not have a permitted role for this operation.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-          examples:
-            error:
-              value:
-                code: FORBIDDEN
-                message: Authenticated account does not have a permitted role for this operation.
-    NotFound:
-      description: Resource does not exist, or is outside the authenticated customer's orders. Ingestion
-        uses this status for an unregistered sensor.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-          examples:
-            error:
-              value:
-                code: NOT_FOUND
-                message: Resource does not exist, or is outside the authenticated customer's orders. Ingestion
-                  uses this status for an unregistered sensor.
-    Conflict:
-      description: Duplicate identifier, already-associated sensor, delivered order or a conflicting logistics
-        operation. No partial change is committed.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-          examples:
-            error:
-              value:
-                code: CONFLICT
-                message: Duplicate identifier, already-associated sensor, delivered order or a conflicting
-                  logistics operation. No partial change is committed.
-    UnsupportedMediaType:
-      description: 'The request body must use Content-Type: application/json.'
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-          examples:
-            error:
-              value:
-                code: UNSUPPORTED_MEDIA_TYPE
-                message: 'The request body must use Content-Type: application/json.'
-    InternalError:
-      description: Unexpected server failure. The response does not expose implementation details.
-      content:
-        application/json:
-          schema:
-            $ref: '#/components/schemas/Error'
-          examples:
-            error:
-              value:
-                code: INTERNAL_ERROR
-                message: Unexpected server failure. The response does not expose implementation details.
-  securitySchemes:
-    basicAuth:
-      type: http
-      scheme: basic
-      description: Proposed self-contained authentication using locally provisioned test accounts. Role
-        and customer identity are obtained by the server. LOGISTICS simulates logistics; MANAGER reads
-        all data; CUSTOMER reads only its own orders; SENSOR is a technical simulator account allowed
-        to send messages for the simulated registered sensors. This is not a real-device provisioning
-        protocol. No signup, external identity provider or user-management API is introduced. Use HTTPS
-        except for loopback-only development.
-x-source-document:
-  file: DAE-2026-27-1S-ENUNCIADO_PROJETO.pdf
-  functional-scope-pages:
-  - 1
-  - 2
-  - 3
-  - 4
-  intermediate-delivery-pages:
-  - 5
-  - 6
-  startup-scenario-and-scope-pages:
-  - 7
-  - 8
-x-design-decisions:
-- The routes, English JSON identifiers, response DTOs and status codes are proposed here; they are not
-  prescribed by the brief. Portuguese descriptions in the Word file retain the brief's terminology and
-  endpoint-example structure.
-- HTTP Basic with seeded local accounts is a minimal proposed mechanism to enforce customer ownership
-  without adding login/user-management endpoints. Roles are documented in x-roles; OpenAPI itself does
-  not enforce these business permissions.
-- The sensor simulator uses a technical SENSOR account. Real hardware identities, sensor-key provisioning
-  and external authentication are outside this self-contained project.
-- Only monitored volumes need to be announced. An order can span multiple warehouses and each volume may
-  have multiple products and sensors. Package numbers are local to an order; sensor IDs are global.
-- A null productCode associates a sensor with the shipping packaging and all contained products; a productCode
-  associates it with that product's original packaging within the volume.
-- Volume and order registration activates sensors immediately. Independent sensor reactivation, replacement
-  and reuse across orders are not introduced. A lack of messages, including battery exhaustion, is not
-  a reliable delivery signal.
-- The proposed states are IN_TRANSIT and DELIVERED. A whole-order logistics notification closes the order.
-  Individual volume delivery does not automatically close it because not-yet-announced volumes may exist.
-  This aggregation rule is not specified in the brief.
-- Delivery and telemetry acceptance are atomic and serialized. After delivery takes effect, the affected
-  sensors stay inactive and subsequent valid messages are acknowledged with accepted=false, without persistence
-  or generated impacts.
-- Previously accepted data is retained for read-only verification; delivery stops monitoring rather than
-  deleting the history. Current-order lists default to IN_TRANSIT and latest-reading queries include active
-  sensors only.
-- The proposed wire units are C (degrees Celsius), hPa, g and decimal GPS degrees. GPS uses WGS84 latitude/longitude.
-  The backend timestamps receipt in UTC; presentation may convert time for display.
-- Acceleration messages already represent factory-threshold events. No universal impact threshold is inferred
-  from the example value of 5g, and no backend threshold-management endpoint is added.
-- Product and packaging enum values illustrate compile-time configurations. The four sensor categories
-  come directly from the brief. No dynamic type creation, catalogue, checkout, payment, imports or email-alert
-  APIs are introduced.
-- Simple ordered arrays are used for the finite academic scenario. Pagination, dashboards, delivery tracking
-  states beyond those necessary for monitoring, and other optional features are not added.
-x-required-startup-test-scenario:
-- Prepare local LOGISTICS, MANAGER, SENSOR and at least two CUSTOMER accounts with distinct customer IDs;
-  customer ownership comes from these identities.
-- Create data through the same business layer so that the startup scenario covers an order split across
-  warehouses and volumes, a volume with multiple sensors and the four sensor types.
-- Include accepted temperature, atmospheric-pressure, GPS and acceleration messages, an active sensor
-  with no readings, and at least one order belonging to another customer.
-- Include an individually delivered volume, an entirely delivered order and messages ignored after delivery,
-  verifying no new history entries, latest values or impacts are created.
-- The displayed values are illustrative, not measured data. The pressure sensor in the third-volume example
-  extends the illustrative television scenario solely to exercise the required atmospheric-pressure category.
-externalDocs:
-  description: OpenAPI Specification 3.2.1 used for this contract.
-  url: https://spec.openapis.org/oas/v3.2.1.html
+        password:
+          type: string
+          minLength: 1
+        name:
+          type: string
+          minLength: 1
+        email:
+          type: string
+          format: email
+        role:
+          type: string
+          enum:
+          - CUSTOMER
+          - MANAGER
+          - ADMIN
+    RoleInput:
+      type: object
+      required:
+      - role
+      properties:
+        role:
+          type: string
+          enum:
+          - CUSTOMER
+          - MANAGER
+          - ADMIN
+    ActiveInput:
+      type: object
+      required:
+      - active
+      properties:
+        active:
+          type: boolean
+    EditInput:
+      type: object
+      required:
+      - name
+      - email
+      properties:
+        name:
+          type: string
+          minLength: 1
+        email:
+          type: string
+          format: email
