@@ -1,6 +1,7 @@
 // Same Nuxt page-based client and runtime API configuration as the classroom example.
 export default defineNuxtConfig({
   ssr: false,
+  modules: ['@pinia/nuxt'],
   runtimeConfig: {
     public: {
       apiBase: 'http://localhost:8080/academics/api',
