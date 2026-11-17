@@ -78,7 +78,7 @@ public class ReadingBean {
             throws MyEntityNotFoundException {
         sensorBean.find(sensorId, username);
         checkRange(from, to);
-        var jpql = new StringBuilder("SELECT r FROM Reading r WHERE r.sensor.id = :sensorId");
+        var jpql = new StringBuilder("SELECT r FROM Reading r WHERE r.sensor.identifier = :sensorId");
         if (from != null) jpql.append(" AND r.timestamp >= :from");
         if (to != null) jpql.append(" AND r.timestamp <= :to");
         jpql.append(" ORDER BY r.timestamp, r.id");
@@ -94,7 +94,7 @@ public class ReadingBean {
             throws MyEntityNotFoundException {
         var result = new LinkedHashMap<Sensor, Reading>();
         for (var sensor : sensorBean.findAll(username, type, true, orderId, number)) {
-            var readings = entityManager.createQuery("SELECT r FROM Reading r WHERE r.sensor.id = :sensorId "
+            var readings = entityManager.createQuery("SELECT r FROM Reading r WHERE r.sensor.identifier = :sensorId "
                             + "ORDER BY r.timestamp DESC, r.id DESC", Reading.class)
                     .setParameter("sensorId", sensor.getId()).setMaxResults(1).getResultList();
             result.put(sensor, readings.isEmpty() ? null : readings.getFirst());

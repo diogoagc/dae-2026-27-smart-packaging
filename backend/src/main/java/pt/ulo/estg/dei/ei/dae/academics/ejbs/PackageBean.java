@@ -51,7 +51,8 @@ public class PackageBean {
     public void checkAvailableSensors(PackageCreateDTO dto) throws MyEntityExistsException {
         validate(dto);
         for (var sensor : dto.getSensors()) {
-            if (entityManager.find(Sensor.class, sensor.getId()) != null) {
+            if (entityManager.createQuery("select count(s) from Sensor s where s.identifier = :id", Long.class)
+                    .setParameter("id", sensor.getId()).getSingleResult() > 0) {
                 throw new MyEntityExistsException("Sensor " + sensor.getId() + " is already registered");
             }
         }
@@ -63,6 +64,7 @@ public class PackageBean {
         var products = new HashMap<String, Product>();
         for (var input : dto.getProducts()) {
             var product = new Product(input.getCode(), input.getName(), input.getType(), input.getQuantity());
+            product.setId(input.getId());
             shippingPackage.addProduct(product);
             products.put(product.getCode(), product);
         }
@@ -148,9 +150,10 @@ public class PackageBean {
     }
 
     public ShippingPackage deliver(long orderId, long number) throws MyEntityNotFoundException {
-        lockOrder(orderId);
+        var order = lockOrder(orderId);
         var shippingPackage = find(orderId, number);
         shippingPackage.deliver();
+        order.completeIfAllPackagesDelivered();
         entityManager.flush();
         initialize(shippingPackage);
         return shippingPackage;

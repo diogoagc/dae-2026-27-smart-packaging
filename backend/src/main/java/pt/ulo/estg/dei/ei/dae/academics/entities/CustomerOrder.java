@@ -25,7 +25,13 @@ public class CustomerOrder {
     private Customer customer;
     @NotNull
     @Enumerated(EnumType.STRING)
-    private DeliveryStatus status = DeliveryStatus.IN_TRANSIT;
+    private DeliveryStatus status = DeliveryStatus.READY_FOR_SHIPMENT;
+    private java.time.LocalDateTime shipmentDate;
+    public java.time.LocalDateTime getShipmentDate() { return shipmentDate; }
+    public void dispatch(java.time.LocalDateTime date) {
+        status = DeliveryStatus.IN_TRANSIT;
+        shipmentDate = date;
+    }
     @OneToMany(mappedBy = "order", cascade = CascadeType.PERSIST)
     @OrderBy("number ASC")
     private List<ShippingPackage> packages = new ArrayList<>();
@@ -82,5 +88,14 @@ public class CustomerOrder {
 
     public void setPackages(List<ShippingPackage> packages) {
         this.packages = packages;
+    }
+
+    public boolean completeIfAllPackagesDelivered() {
+        if (status == DeliveryStatus.DELIVERED || packages.isEmpty()
+                || packages.stream().anyMatch(p -> p.getStatus() != DeliveryStatus.DELIVERED)) {
+            return false;
+        }
+        status = DeliveryStatus.DELIVERED;
+        return true;
     }
 }

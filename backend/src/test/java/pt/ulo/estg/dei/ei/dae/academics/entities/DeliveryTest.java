@@ -13,7 +13,7 @@ class DeliveryTest {
     @Test
     void newVolumesAndSensorsAreActive() {
         var volume = volume(1, "TEMP-1");
-        assertEquals(DeliveryStatus.IN_TRANSIT, volume.getStatus());
+        assertEquals(DeliveryStatus.READY_FOR_SHIPMENT, volume.getStatus());
         assertTrue(volume.getSensors().getFirst().isActive());
     }
 
@@ -23,6 +23,8 @@ class DeliveryTest {
         var first = volume(1, "TEMP-1");
         var second = volume(2, "TEMP-2");
         order.addPackage(first); order.addPackage(second);
+        var dispatched = java.time.LocalDateTime.now();
+        order.dispatch(dispatched); first.dispatch(dispatched); second.dispatch(dispatched);
         first.deliver();
         assertEquals(DeliveryStatus.DELIVERED, first.getStatus());
         assertFalse(first.getSensors().getFirst().isActive());
@@ -31,12 +33,22 @@ class DeliveryTest {
         assertEquals(DeliveryStatus.IN_TRANSIT, order.getStatus());
     }
 
+
     @Test
-    void allKnownVolumesDeliveredStillNeedExplicitOrderNotification() {
-        var order = new CustomerOrder(1, new Customer(10001, "Maria Silva"));
-        var volume = volume(1, "TEMP-1"); order.addPackage(volume);
-        volume.deliver();
+    void onlyTheLastPackageDeliveryClosesTheOrderAndOnlyOnce() {
+        var order = new CustomerOrder(1, new Customer(1, "Maria Silva"));
+        var first = volume(1, "TEMP-A");
+        var second = volume(2, "TEMP-B");
+        order.addPackage(first);
+        order.addPackage(second);
+        order.dispatch(java.time.LocalDateTime.of(2026, 11, 4, 10, 30));
+        first.deliver();
+        assertFalse(order.completeIfAllPackagesDelivered());
         assertEquals(DeliveryStatus.IN_TRANSIT, order.getStatus());
+        second.deliver();
+        assertTrue(order.completeIfAllPackagesDelivered());
+        assertEquals(DeliveryStatus.DELIVERED, order.getStatus());
+        assertFalse(order.completeIfAllPackagesDelivered());
     }
 
     @Test

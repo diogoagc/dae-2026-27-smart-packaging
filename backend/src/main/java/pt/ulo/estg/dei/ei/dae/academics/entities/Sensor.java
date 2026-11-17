@@ -7,10 +7,13 @@ import jakarta.validation.constraints.*;
 @Table(name = "sensors")
 public class Sensor {
     @Id
+    @GeneratedValue(strategy = GenerationType.IDENTITY)
+    private Long sensorNumber;
+    private java.time.LocalDateTime activationDate = java.time.LocalDateTime.now(java.time.ZoneOffset.UTC);
     @NotBlank
     @Size(max = 64)
-    @Column(length = 64)
-    private String id;
+    @Column(length = 64, unique = true)
+    private String identifier;
     @NotNull
     @Enumerated(EnumType.STRING)
     private SensorType type;
@@ -29,17 +32,17 @@ public class Sensor {
     }
 
     public Sensor(String id, SensorType type, Product product) {
-        this.id = id;
+        this.identifier = id;
         this.type = type;
         this.product = product;
     }
 
     public String getId() {
-        return id;
+        return identifier;
     }
 
     public void setId(String id) {
-        this.id = id;
+        this.identifier = id;
     }
 
     public SensorType getType() {
@@ -73,4 +76,7 @@ public class Sensor {
     public void setProduct(Product product) {
         this.product = product;
     }
+
+    public Long getSensorNumber() { return sensorNumber; }
+    public java.time.LocalDateTime getActivationDate() { return activationDate; }
 }

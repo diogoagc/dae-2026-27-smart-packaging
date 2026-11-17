@@ -28,12 +28,18 @@ public class ShippingPackage {
     private PackagingType packagingType;
     @NotNull
     @Enumerated(EnumType.STRING)
-    private DeliveryStatus status = DeliveryStatus.IN_TRANSIT;
+    private DeliveryStatus status = DeliveryStatus.READY_FOR_SHIPMENT;
+    private java.time.LocalDateTime shipmentDate;
+    public java.time.LocalDateTime getShipmentDate() { return shipmentDate; }
+    public void dispatch(java.time.LocalDateTime date) {
+        status = DeliveryStatus.IN_TRANSIT;
+        shipmentDate = date;
+    }
     @OneToMany(mappedBy = "shippingPackage", cascade = CascadeType.PERSIST)
     @OrderBy("code ASC")
     private List<Product> products = new ArrayList<>();
     @OneToMany(mappedBy = "shippingPackage", cascade = CascadeType.PERSIST)
-    @OrderBy("id ASC")
+    @OrderBy("identifier ASC")
     private List<Sensor> sensors = new ArrayList<>();
     @Version
     private long version;
@@ -127,4 +133,8 @@ public class ShippingPackage {
     public void setSensors(List<Sensor> sensors) {
         this.sensors = sensors;
     }
+
+    private java.time.LocalDateTime deliveryDate;
+    public java.time.LocalDateTime getDeliveryDate() { return deliveryDate; }
+    public void setDeliveryDate(java.time.LocalDateTime date) { deliveryDate = date; }
 }

@@ -9,7 +9,6 @@ import jakarta.validation.constraints.*;
 })
 public class Product {
     @Id
-    @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
     @NotBlank
     @Size(max = 64)

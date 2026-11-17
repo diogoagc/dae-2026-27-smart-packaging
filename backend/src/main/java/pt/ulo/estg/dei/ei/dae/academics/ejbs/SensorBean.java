@@ -19,7 +19,8 @@ public class SensorBean {
     private PackageBean packageBean;
 
     public Sensor find(String id) throws MyEntityNotFoundException {
-        var sensor = entityManager.find(Sensor.class, id);
+        var sensor = entityManager.createQuery("select s from Sensor s where s.identifier = :id", Sensor.class)
+                .setParameter("id", id).getResultStream().findFirst().orElse(null);
         if (sensor == null) {
             throw new MyEntityNotFoundException("Sensor " + id + " not found");
         }
@@ -57,7 +58,7 @@ public class SensorBean {
             jpql.append(" AND p.number = :number");
             parameters.put("number", number);
         }
-        jpql.append(" ORDER BY s.id");
+        jpql.append(" ORDER BY s.identifier");
         var query = entityManager.createQuery(jpql.toString(), Sensor.class);
         parameters.forEach(query::setParameter);
         var sensors = query.getResultList();

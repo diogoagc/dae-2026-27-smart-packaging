@@ -11,6 +11,10 @@ public class ProductDTO implements Serializable {
     private ProductType type;
     private int quantity;
 
+    private Long id;
+    public Long getId() { return id; }
+    public void setId(Long id) { this.id = id; }
+
     public ProductDTO() {
     }
 
