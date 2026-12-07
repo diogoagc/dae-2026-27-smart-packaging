@@ -10,6 +10,7 @@ import java.util.List;
 import pt.ulo.estg.dei.ei.dae.academics.dtos.*;
 import pt.ulo.estg.dei.ei.dae.academics.ejbs.OrderQueryBean;
 import pt.ulo.estg.dei.ei.dae.academics.security.Authenticated;
+import pt.ulo.estg.dei.ei.dae.academics.ejbs.LogisticsBean;
 
 @Path("orders")
 @Produces(MediaType.APPLICATION_JSON)
@@ -17,6 +18,7 @@ import pt.ulo.estg.dei.ei.dae.academics.security.Authenticated;
 @Authenticated
 public class OrderService {
     @EJB private OrderQueryBean bean;
+    @EJB private LogisticsBean logistics;
     @Context private SecurityContext security;
 
     @GET
@@ -72,5 +74,14 @@ public class OrderService {
     @RolesAllowed({"MANAGER", "ADMIN", "CUSTOMER"})
     public List<AlertViews.OrderAlert> orderAlerts(@PathParam("id") long id) throws Exception {
         return bean.orderAlerts(id, security.getUserPrincipal().getName());
+    }
+
+    @POST
+    @RolesAllowed("CUSTOMER")
+    public Response create(@NotNull @Valid Requests.CustomerOrder body) throws Exception {
+        return Response.status(Response.Status.CREATED)
+                .entity(logistics.registerForCustomer(
+                        body, security.getUserPrincipal().getName()))
+                .build();
     }
 }

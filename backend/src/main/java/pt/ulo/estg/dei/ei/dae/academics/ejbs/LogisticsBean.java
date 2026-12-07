@@ -15,6 +15,8 @@ public class LogisticsBean {
     @EJB private OrderBean orders;
     @EJB private PackageBean parcels;
     @EJB private HistoryBean history;
+    @EJB private AccessBean accessBean;
+    @EJB private UserBean userBean;
 
     private PackageCreateDTO convert(Requests.Parcel input) {
         var products = input.products.stream().map(p -> {
@@ -109,5 +111,33 @@ public class LogisticsBean {
                 if (!ids.add(product.id)) throw new BadRequestException("Product ID repeated within the request");
             }
         }
+    }
+    public LogisticsViews.Registered registerForCustomer(
+            Requests.CustomerOrder input, String username) throws Exception {
+
+        Long customerId = accessBean.customerIdFor(username);
+        Customer customer = em.find(Customer.class, customerId);
+
+        String customerName = customer == null
+                ? userBean.find(username).getName()
+                : customer.getName();
+
+        em.createNativeQuery(
+                "LOCK TABLE orders IN SHARE ROW EXCLUSIVE MODE"
+        ).executeUpdate();
+
+        Number nextId = (Number) em.createNativeQuery(
+                "SELECT COALESCE(MAX(id), 0) + 1 FROM orders"
+        ).getSingleResult();
+
+        Requests.Order request = new Requests.Order();
+        request.id = nextId.longValue();
+        request.packages = input.packages;
+
+        request.customer = new Requests.Customer();
+        request.customer.id = customerId;
+        request.customer.name = customerName;
+
+        return register(request);
     }
 }

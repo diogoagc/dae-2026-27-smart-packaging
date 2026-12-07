@@ -53,6 +53,7 @@ public final class Requests {
         @NotEmpty public List<@NotNull @Valid Sensor> sensors;
     }
     public static class Packages { @NotEmpty public List<@NotNull @Valid Parcel> packages; }
+    public static class CustomerOrder extends Packages { }
     public static class Order extends Packages {
         @Positive public long id;
         @Valid @NotNull public Customer customer;
